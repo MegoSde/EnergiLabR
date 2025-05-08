@@ -1,5 +1,6 @@
 // src/measurement/mod.rs
 pub mod cpu_net_measurement;
+pub mod shelly_plugsg3_measurement;
 pub mod measurement_api;
 
 use std::collections::HashMap;
@@ -33,6 +34,13 @@ static DEVICE_REGISTRY: Lazy<Mutex<HashMap<String, DeviceDefinition>>> = Lazy::n
         DeviceDefinition {
             constructor: crate::measurement::cpu_net_measurement::CpuNetMeasurement::construct,
             web_support: crate::measurement::cpu_net_measurement::CpuNetMeasurement::web_support,
+        },
+    );
+    map.insert(
+        "Shelly-PlugSG3".into(),
+        DeviceDefinition {
+            constructor: crate::measurement::shelly_plugsg3_measurement::ShellyPlugSG3Measurement::construct,
+            web_support: crate::measurement::shelly_plugsg3_measurement::ShellyPlugSG3Measurement::web_support,
         },
     );
     Mutex::new(map)

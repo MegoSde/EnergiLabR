@@ -92,29 +92,28 @@ async fn connect_and_stream() {
         match WebSocket::open("ws://localhost:3000/ws") {
             Ok(ws) => {
                 web_sys::console::log_1(&"WASM: WebSocket opened".into());
-                let mut ws = ws.into_stream();
 
+                // Fjern .connecting fra #live-data
+                if let Some(doc) = window().and_then(|w| w.document()) {
+                    if let Some(el) = doc.get_element_by_id("live-data") {
+                        let _ = el.class_list().remove_1("connecting");
+                    }
+                }
+
+                let mut ws = ws.into_stream();
                 let filter = get_filter_device_id_from_dom();
 
                 while let Some(Ok(Message::Bytes(bin))) = ws.next().await {
-                    match LiveMeasurements::decode(bin.as_ref()) {
-                        Ok(live) => {
-                            for device in live.devices {
-                                if let Some(ref wanted) = filter {
-                                    if device.device_id != *wanted {
-                                        continue;
-                                    }
-                                }
-
-                                for (key, value) in device.measurements {
-                                    update_dom_tree(&device.device_id, &key, value);
+                    if let Ok(live) = LiveMeasurements::decode(bin.as_ref()) {
+                        for device in live.devices {
+                            if let Some(ref wanted) = filter {
+                                if device.device_id != *wanted {
+                                    continue;
                                 }
                             }
-                        }
-                        Err(err) => {
-                            web_sys::console::log_1(
-                                &format!("WASM: decode failed: {:?}", err).into(),
-                            );
+                            for (key, value) in device.measurements {
+                                update_dom_tree(&device.device_id, &key, value);
+                            }
                         }
                     }
                 }
@@ -156,19 +155,25 @@ fn update_dom_tree(device_id: &str, key: &str, value: f64) {
     };
 
     let device_domid = sanitize(device_id);
-    let device_header_id = &device_domid;
-    let device_ul_id = format!("device-{}", device_domid);
     let measurement_domid = format!("{}{}", device_domid, sanitize(key));
+    let device_div_id = &device_domid;
+    let device_ul_id = format!("device-{}", device_domid);
 
-    if document.get_element_by_id(device_header_id).is_none() {
+    // === Opret device wrapper hvis den ikke findes ===
+    if document.get_element_by_id(device_div_id).is_none() {
+        let wrapper = document.create_element("div").unwrap();
+        wrapper.set_id(device_div_id);
+        wrapper.set_class_name("measurementdevice");
+
         let header = document.create_element("h3").unwrap();
-        header.set_id(device_header_id);
         header.set_text_content(Some(device_id));
-        container.append_child(&header).unwrap();
+        wrapper.append_child(&header).unwrap();
 
         let ul = document.create_element("ul").unwrap();
         ul.set_id(&device_ul_id);
-        container.append_child(&ul).unwrap();
+        wrapper.append_child(&ul).unwrap();
+
+        container.append_child(&wrapper).unwrap();
     }
 
     let device_ul = match document.get_element_by_id(&device_ul_id) {
@@ -176,6 +181,7 @@ fn update_dom_tree(device_id: &str, key: &str, value: f64) {
         None => return,
     };
 
+    // === Opret måling hvis den ikke findes ===
     if document.get_element_by_id(&measurement_domid).is_none() {
         let li = document.create_element("li").unwrap();
 
@@ -195,15 +201,18 @@ fn update_dom_tree(device_id: &str, key: &str, value: f64) {
         device_ul.append_child(&li).unwrap();
     }
 
-    if let Some(elem) = document.get_element_by_id(&measurement_domid) {
-        elem.set_text_content(Some(&format!("{:.2}", value)));
-        let _ = elem.class_list().add_1("heartbeat");
+    // === Opdater måling og tilføj heartbeat på hele device wrapper ===
+    if let Some(span) = document.get_element_by_id(&measurement_domid) {
+        span.set_text_content(Some(&format!("{:.2}", value)));
+    }
 
-        let elem_clone = elem.clone();
+    if let Some(wrapper) = document.get_element_by_id(&device_domid) {
+        let _ = wrapper.class_list().add_1("heartbeat");
+
+        let wrapper_clone = wrapper.clone();
         Timeout::new(500, move || {
-            let _ = elem_clone.class_list().remove_1("heartbeat");
-        })
-        .forget();
+            let _ = wrapper_clone.class_list().remove_1("heartbeat");
+        }).forget();
     }
 }
 

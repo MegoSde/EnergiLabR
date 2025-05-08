@@ -10,7 +10,7 @@ tower = "0.5.2"
 tower-http = { version = "0.6.2", features = ["compression-br", "compression-gzip", "set-header", "fs"] }
 serde_json = "1"
 prost = "0.12"
-reqwest = { version = "0.12", features = ["blocking"] }
+reqwest = { version = "0.12", features = ["blocking", "json"] }
 bytes = "1"
 async-trait = "0.1.88"
 handlebars = "6.3.2"
