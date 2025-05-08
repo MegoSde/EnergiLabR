@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package cpu_net_status;
+
+message CpuNetStatus {
+  uint64 cpu = 1;
+  map<string, InterfaceStats> interfaces = 2;
+}
+
+message InterfaceStats {
+  uint64 rx = 1;
+  uint64 tx = 2;
+}

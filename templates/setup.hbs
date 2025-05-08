@@ -1,0 +1,26 @@
+<section><h1>Setup</h1>
+
+    <h2>Eksisterende enheder</h2>
+    <table>
+        <thead><tr><th>Navn</th><th>Type</th><th>ip</th><th>Handling</th></thead>
+        <tbody>
+        {{#each devices}}
+            <tr><td>{{name}}</td><td>{{device_type}}</td><td>{{ip}}<td><a href="/setup/{{slug}}">[ Redigér ]</a></td>
+        {{/each}}
+        </tbody>
+    </table>
+</section>
+<section id="addDevice">
+    <h2>Tilføj ny enhed</h2>
+    <form method="post" action="/setup/new">
+        <label for="name">Navn:</label>
+        <input type="text" id="name" name="name" required />
+        <label for="type">Type:</label>
+        <select name="device_type" id="type">
+            {{#each device_types}}
+            <option value="{{this}}">{{this}}</option>
+            {{/each}}
+        </select>
+        <button type="submit">Tilføj</button>
+    </form>
+</section>

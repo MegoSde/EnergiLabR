@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package live_data;
+
+message LiveMeasurements {
+  repeated DeviceMeasurements devices = 1;
+}
+
+message DeviceMeasurements {
+  string device_id = 1;
+  map<string, double> measurements = 2;
+}
+

@@ -1,0 +1,32 @@
+# Rust-specifik
+/target
+**/*.rs.bk
+**/*.rs~
+Cargo.lock
+Cargo.lock.bk
+
+# Rust build artifacts
+*.dSYM
+*.rlib
+*.rmeta
+*.exe
+*.dll
+*.so
+*.dylib
+*.pdb
+
+# Logs og dumps
+*.log
+*.tmp
+
+# VSCode og IDE
+.vscode/
+.idea/
+*.swp
+
+# env files
+*.env
+
+# PostgreSQL data directory
+/postgres/data/
+

@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS device_config (
+  id SERIAL PRIMARY KEY,
+  device_type TEXT NOT NULL,
+  name TEXT NOT NULL UNIQUE,
+  slug TEXT NOT NULL UNIQUE,
+  ip TEXT DEFAULT '',
+  setup JSONB NOT NULL DEFAULT '{}',
+  measurements JSONB DEFAULT NULL
+);
+

@@ -1,0 +1,16 @@
+version: '3'
+
+services:
+  db:
+    image: docker.io/postgres:latest
+    container_name: energi-db-ver2
+    restart: always
+    environment:
+      POSTGRES_USER: energilab
+      POSTGRES_PASSWORD: energilab123
+      POSTGRES_DB: energidata
+    volumes:
+      - ./postgres/init:/docker-entrypoint-initdb.d
+      - ./postgres/data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"

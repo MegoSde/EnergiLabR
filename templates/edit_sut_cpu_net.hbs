@@ -1,0 +1,27 @@
+<section>
+    <a href="/setup" class="back-button">← Tilbage</a>
+
+    <form method="post" class="device-form">
+        <label for="name">Navn:</label>
+        <input type="text" id="name" name="name" value="{{name}}" required>
+
+        <label for="ip">IP-adresse:</label>
+        <input type="text" id="ip" name="ip" value="{{ip}}" required>
+
+        <button type="submit" class="cta-button">Gem ændringer</button>
+    </form>
+</section>
+
+
+{{#if ip}}
+    <section>
+<div id="live-data" data-device-id="{{name}}"></div>
+        <script type="module">
+            import init from "/pkg_livedata/wasm_livedata.js";
+            init().then(() => {
+            console.log("wasm_livedata initialized");
+            });
+        </script>
+    </section>
+{{/if}}
+

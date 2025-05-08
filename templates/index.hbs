@@ -1,0 +1,47 @@
+<div class="gaf-hero">
+<section>
+  <h1>Green Architecture Framework</h1>
+  <p class="subtitle">Et moderne overblik over hvordan man designer energieffektiv software.</p>
+
+  <div class="gaf-columns">
+    <div class="gaf-column">
+      <h2>Processer</h2>
+      <ul>
+        <li>Mål og eksperimentér</li>
+        <li>Vær systematisk</li>
+        <li>Prioritér indsatsen</li>
+        <li>Skab bevidsthed</li>
+      </ul>
+    </div>
+
+    <div class="gaf-column">
+      <h2>Taktikker</h2>
+      <ul>
+        <li>Sluk når inaktiv (idle)</li>
+        <li>Undgå unødvendige ressourcer</li>
+        <li>Bulk-fetch data</li>
+        <li>Cache nær bruger</li>
+        <li>Brug effektiv teknologi</li>
+        <li>Udnyt ressourcer effektivt</li>
+        <li>Accepter lavere kvalitet (fidelity)</li>
+      </ul>
+    </div>
+  </div>
+  <p class="gaf-source">
+    Kilde: <a href="https://baerbak.cs.au.dk/papers/gaf.html" target="_blank" rel="noopener">Henrik Bærbak Christensen – Green Architecture Framework</a>
+  </p>
+</section>
+</div>
+
+<section class="live-section">
+  <h2>Live målinger</h2>
+    <div id="live-data">
+    </div>
+
+  <script type="module">
+  import init from "/pkg_livedata/wasm_livedata.js";
+  init().then(() => {
+    console.log("wasm_livedata initialized");
+  });
+  </script>
+</section>

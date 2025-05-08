@@ -1,0 +1,1 @@
+/home/mego/repos/EnergiLabR/wasm_livedata/target/wasm32-unknown-unknown/release/wasm_livedata.wasm: /home/mego/repos/EnergiLabR/wasm_livedata/build.rs /home/mego/repos/EnergiLabR/wasm_livedata/src/lib.rs /home/mego/repos/EnergiLabR/wasm_livedata/target/wasm32-unknown-unknown/release/build/wasm_livedata-df99dc34f28077a8/out/live_data.rs

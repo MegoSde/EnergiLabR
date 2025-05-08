@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <title>{{title}}</title>
+    <meta name="description" content="EnergiLab demonstrerer energieffektiv softwareudvikling i praksis med fokus på måling, grøn arkitektur og live dataindsigt.">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="EnergiLab" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <style>{{> _inline_style }}</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <a href="/">
+      <img src="/logo-green.svg" alt="Syddansk Erhvervsskole" width="184" height="50">
+    </a>
+  </div>
+
+  <input type="checkbox" id="menu-toggle" aria-label="Vis menu">
+  <label for="menu-toggle" class="menu-icon" title="Åben mobil menu">
+    <div>
+    <div class="nav-bar"></div>
+    <div class="nav-bar"></div>
+    <div class="nav-bar"></div></div>
+  </label>
+
+  <nav>
+    <ul>
+      <li><a href="/">EnergiLab</a></li>
+      <li><a href="/tests">Tests</a></li>
+      <li><a href="/manuel">Manuel test</a></li>
+    </ul>
+  </nav>
+</header>
+
+    <main>
+        {{{body}}}
+    </main>
+
+    <footer>
+        <section>
+        <p>© 2025 EnergiLab Project</p>
+        <a href="/setup">Setup</a>
+        </section>
+    </footer>
+</body>
+</html>
+
