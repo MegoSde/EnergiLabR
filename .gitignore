@@ -4,6 +4,8 @@
 **/*.rs~
 Cargo.lock
 Cargo.lock.bk
+/wasm/target/
+/wasm/**/target/
 
 # Rust build artifacts
 *.dSYM

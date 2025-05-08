@@ -56,10 +56,10 @@ pub async fn run_server(
     let pkg_service = ServiceBuilder::new()
         .layer(CompressionLayer::new())
         .layer(cache_layer)
-        .service(ServeDir::new("./pkg_livedata"));
+        .service(ServeDir::new("./pkg"));
 
     let app = Router::new()
-        .nest_service("/pkg_livedata", pkg_service)
+        .nest_service("/pkg", pkg_service)
         .route("/", get(frontpage))
         .route("/setup", get(setup_page))
         .route("/setup/new", post(handle_new_device))
