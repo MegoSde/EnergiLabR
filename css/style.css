@@ -309,15 +309,6 @@ footer {
 }
 
 /* === PAGE LAYOUT === */
-html, body {
-  height: 100%;
- margin: 0;
-}
-
-body {
-  display: flex;
-  flex-direction: column;
-}
 
 main {
     min-height: calc(100vh - 110px); /* træk headerhøjde fra */
