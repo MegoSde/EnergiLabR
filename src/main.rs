@@ -1,4 +1,3 @@
-// src/main.rs
 mod measurement;
 mod web;
 mod db;
@@ -42,6 +41,15 @@ async fn main() {
     let clients_clone = clients.clone();
     let pool_clone = pool.clone();
 
+    // ← Hent aktiv test ved opstart
+    let mut active_test_id: Option<i32> = None;
+    if let Ok(Some(id)) = get_active_test_id(&pool_clone).await {
+        println!("[main] Aktiv test ved opstart: {}", id);
+        active_test_id = Some(id);
+    } else {
+        println!("[main] Ingen aktiv test ved opstart.");
+    }
+
     task::spawn(async move {
         let mut ticker = interval(Duration::from_secs(1));
         let mut devices: Vec<Box<dyn MeasurementDevice>> =
@@ -50,11 +58,9 @@ async fn main() {
         loop {
             ticker.tick().await;
 
-            // Fælles timestamp afrundet til hele sekund
             let now: OffsetDateTime = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
             let timestamp = PrimitiveDateTime::new(now.date(), now.time());
 
-            // Håndter evt. kommandoer
             while let Ok(cmd) = rx.try_recv() {
                 match cmd {
                     StreamCommand::ReloadDevices => {
@@ -83,11 +89,35 @@ async fn main() {
                             name,
                             timestamp
                         )
-                            .fetch_one(&pool_clone)
+                        .fetch_one(&pool_clone)
                         .await;
 
                         match result {
                             Ok(Some(msg)) if msg == "OK" => {
+                                // Opdater aktiv test
+                                match action {
+                                    StateAction::StartTest => {
+                                        match get_active_test_id(&pool_clone).await {
+                                            Ok(Some(id)) => {
+                                                println!("[stream] Ny aktiv test: {}", id);
+                                                active_test_id = Some(id);
+                                            }
+                                            Ok(None) => {
+                                                println!("[stream] Startet test, men fandt ingen aktiv i view.");
+                                                active_test_id = None;
+                                            }
+                                            Err(e) => {
+                                                eprintln!("[stream] Fejl ved hentning af aktiv test: {:?}", e);
+                                            }
+                                        }
+                                    }
+                                    StateAction::StopTest => {
+                                        println!("[stream] Test stoppet.");
+                                        active_test_id = None;
+                                    }
+                                    _ => {}
+                                }
+
                                 let _ = respond_to.send(Ok(()));
                             }
                             Ok(Some(msg)) => {
@@ -128,9 +158,30 @@ async fn main() {
                 });
             }
 
-            // TODO: Hvis aktiv test => indsæt i DB med `timestamp`
+            // Gem målinger hvis test er aktiv
+            if let Some(test_id) = active_test_id {
+                use serde_json::{Map as JsonMap, Value as JsonValue};
+                let mut all_measurements = JsonMap::new();
 
-            // Send til tilsluttede WebSocket-klienter
+                for (device_id, reading) in &results {
+                    for (key, value) in reading {
+                        let combined_key = format!("{device_id}.{key}");
+                        all_measurements.insert(combined_key, JsonValue::from(*value));
+                    }
+                }
+
+                if let Err(e) = sqlx::query("SELECT insert_measurements($1, $2, $3)")
+                    .bind(test_id)
+                    .bind(timestamp)
+                    .bind(JsonValue::Object(all_measurements))
+                    .execute(&pool_clone)
+                    .await
+                {
+                    eprintln!("[error] insert_measurements fejlede: {:?}", e);
+                }
+            }
+
+            // Send til WebSocket-klienter
             let message = LiveMeasurements {
                 devices: protobuf_devices,
             };
@@ -157,6 +208,13 @@ async fn main() {
     }
 
     println!("Server stoppet. Farvel!");
+}
+
+async fn get_active_test_id(pool: &PgPool) -> Result<Option<i32>, sqlx::Error> {
+    let row = sqlx::query!("SELECT test_id FROM current_test_state")
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.and_then(|r| r.test_id))
 }
 
 async fn load_devices_from_db(pool: &PgPool) -> Vec<Box<dyn MeasurementDevice>> {
