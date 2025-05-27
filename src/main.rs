@@ -5,17 +5,24 @@ mod db;
 
 use std::sync::Arc;
 use std::collections::HashMap;
+use std::env;
+use time::{OffsetDateTime, PrimitiveDateTime};
+use dotenvy::dotenv;
+use prost::Message;
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use tokio::{
+    signal,
+    sync::{mpsc::UnboundedSender, mpsc::unbounded_channel, Mutex},
+    task,
+    time::{Duration, interval},
+};
+
+use futures::future::join_all;
+
 use measurement::measurement_api::MeasurementDevice;
 use measurement::{get_handler_for, register_devices};
-use tokio::{task, time::{Instant, Duration, interval}};
-use tokio::sync::{Mutex, mpsc::{UnboundedSender, unbounded_channel}};
-use tokio::signal;
-use prost::Message;
-use std::env;
-use dotenvy::dotenv;
-use sqlx::postgres::PgPoolOptions;
-use sqlx::PgPool;
-use web::StreamCommand;
+use web::{StreamCommand, StateAction};
+
 include!(concat!(env!("OUT_DIR"), "/live_data.rs"));
 
 #[tokio::main]
@@ -30,66 +37,114 @@ async fn main() {
         .await
         .expect("Kunne ikke forbinde til database");
 
-    let (tx, rx) = unbounded_channel::<StreamCommand>();
+    let (tx, mut rx) = unbounded_channel::<StreamCommand>();
     let clients: Arc<Mutex<Vec<UnboundedSender<Vec<u8>>>>> = Arc::new(Mutex::new(vec![]));
     let clients_clone = clients.clone();
     let pool_clone = pool.clone();
 
-    // Tråd til måling og WebSocket broadcasting
     task::spawn(async move {
         let mut ticker = interval(Duration::from_secs(1));
-        let mut last_time = Instant::now();
-        let mut devices: Vec<Box<dyn MeasurementDevice>> = load_devices_from_db(&pool_clone).await;
-
-        let mut rx = rx;
+        let mut devices: Vec<Box<dyn MeasurementDevice>> =
+            load_devices_from_db(&pool_clone).await;
 
         loop {
-            tokio::select! {
-                _ = ticker.tick() => {
-                    let now = Instant::now();
-                    let delta_time = now.duration_since(last_time).as_secs_f64();
-                    last_time = now;
+            ticker.tick().await;
 
-                    let mut protobuf_devices = vec![];
-                    let mut snapshot = vec![];
+            // Fælles timestamp afrundet til hele sekund
+            let now: OffsetDateTime = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+            let timestamp = PrimitiveDateTime::new(now.date(), now.time());
 
-                    for device in devices.iter_mut() {
-                        let reading = device.get_measurement(delta_time).await;
-
-                        snapshot.push((device.id(), reading.clone()));
-
-                        let mut measurements = HashMap::new();
-                        for (k, v) in &reading {
-                            measurements.insert(k.clone(), *v);
-                        }
-
-                        protobuf_devices.push(DeviceMeasurements {
-                            device_id: device.id(),
-                            measurements,
-                        });
+            // Håndter evt. kommandoer
+            while let Ok(cmd) = rx.try_recv() {
+                match cmd {
+                    StreamCommand::ReloadDevices => {
+                        println!("[stream] Genindlæser devices fra DB...");
+                        devices = load_devices_from_db(&pool_clone).await;
                     }
+                    StreamCommand::UpdateState {
+                        action,
+                        name,
+                        respond_to,
+                    } => {
+                        println!(
+                            "[stream] Opdatering anmodet: {:?} {:?} @ {:?}",
+                            action, name, timestamp
+                        );
 
-                    let message = LiveMeasurements {
-                        devices: protobuf_devices,
-                    };
+                        let action_str = match action {
+                            StateAction::StartTest => "start",
+                            StateAction::StopTest => "stop",
+                            StateAction::ChangeState => "change",
+                        };
 
-                    let mut buf = Vec::new();
-                    if message.encode(&mut buf).is_ok() {
-                        let clients = clients_clone.lock().await;
-                        for client in clients.iter() {
-                            let _ = client.send(buf.clone());
+                        let result = sqlx::query_scalar!(
+                            "SELECT update_test_state($1, $2, $3)",
+                            action_str,
+                            name,
+                            timestamp
+                        )
+                            .fetch_one(&pool_clone)
+                        .await;
+
+                        match result {
+                            Ok(Some(msg)) if msg == "OK" => {
+                                let _ = respond_to.send(Ok(()));
+                            }
+                            Ok(Some(msg)) => {
+                                let _ = respond_to.send(Err(msg));
+                            }
+                            Ok(None) => {
+                                let _ = respond_to.send(Err("Ingen svar fra SP".into()));
+                            }
+                            Err(e) => {
+                                let _ = respond_to.send(Err(e.to_string()));
+                            }
                         }
                     }
                 }
-                Some(StreamCommand::ReloadDevices) = rx.recv() => {
-                    println!("[stream] Genindlæser devices fra DB...");
-                    devices = load_devices_from_db(&pool_clone).await;
+            }
+
+            // Hent målinger parallelt
+            let results = join_all(devices.iter_mut().map(|dev| {
+                let id = dev.id();
+                async move {
+                    let reading = dev.get_measurement(1.0).await;
+                    (id, reading)
+                }
+            }))
+            .await;
+
+            let mut protobuf_devices = vec![];
+
+            for (id, reading) in &results {
+                let mut measurements = HashMap::new();
+                for (k, v) in reading {
+                    measurements.insert(k.clone(), *v);
+                }
+
+                protobuf_devices.push(DeviceMeasurements {
+                    device_id: id.clone(),
+                    measurements,
+                });
+            }
+
+            // TODO: Hvis aktiv test => indsæt i DB med `timestamp`
+
+            // Send til tilsluttede WebSocket-klienter
+            let message = LiveMeasurements {
+                devices: protobuf_devices,
+            };
+
+            let mut buf = Vec::new();
+            if message.encode(&mut buf).is_ok() {
+                let clients = clients_clone.lock().await;
+                for client in clients.iter() {
+                    let _ = client.send(buf.clone());
                 }
             }
         }
     });
 
-    // Start webserver og vent på Ctrl+C
     tokio::select! {
         res = web::run_server(pool, clients, tx) => {
             if let Err(e) = res {

@@ -1,0 +1,118 @@
+<style>
+.test-status {
+  max-width: 500px;
+  margin: 2rem auto;
+  padding: 1rem;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background-color: #f9f9f9;
+}
+
+.test-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.action-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+button.danger {
+  background-color: #cc0000;
+  color: white;
+  border: none;
+  padding: 0.5em 1em;
+  font-weight: bold;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+button {
+  padding: 0.4em 1em;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.status {
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border-radius: 5px;
+  font-weight: bold;
+  opacity: 1;
+  animation: fadeOut 5s ease-out forwards;
+}
+
+.status.success {
+  background-color: #d4edda;
+  color: #155724;
+}
+
+.status.fail {
+  background-color: #f8d7da;
+  color: #721c24;
+}
+
+@keyframes fadeOut {
+  0% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    background-color: transparent;
+    color: #666;
+    opacity: 0.5;
+  }
+}
+
+</style>
+
+<section class="test-status">
+  <h1>Test status</h1>
+
+  {{#if active_test}}
+    <div class="test-header">
+      <div><strong>Test:</strong> {{active_test}}</div>
+      <form method="post" action="/state">
+        <input type="hidden" name="action" value="stop" />
+        <button type="submit" class="danger">Stop test</button>
+      </form>
+    </div>
+
+    <p><strong>State:</strong> {{current_state}}</p>
+
+    <form method="post" action="/state" class="action-form">
+      <input type="hidden" name="action" value="change" />
+
+      <label for="name">State navn:</label>
+      <input type="text" name="name" id="name" value="{{suggested_name}}" placeholder="State navn" required />
+
+      <button type="submit">Skift state</button>
+    </form>
+
+  {{else}}
+    <p><em>Ingen aktiv test</em></p>
+
+    <form method="post" action="/state" class="action-form">
+      <input type="hidden" name="action" value="start" />
+
+      <label for="name">Test navn:</label>
+      <input type="text" name="name" id="name" placeholder="Skriv navn på test" required />
+
+      <button type="submit">Start</button>
+    </form>
+  {{/if}}
+
+  {{#if status_msg}}
+    <div class="status {{status_class}}">
+      {{status_msg}}
+    </div>
+  {{/if}}
+</section>
+

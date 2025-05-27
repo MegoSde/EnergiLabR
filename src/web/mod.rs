@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 use tower_http::{services::ServeDir, compression::CompressionLayer, set_header::SetResponseHeaderLayer};
 use tower::ServiceBuilder;
 use axum::http::{HeaderValue, header::CACHE_CONTROL};
@@ -18,6 +18,8 @@ use sqlx::PgPool;
 
 mod setup;
 use setup::{setup_page, handle_new_device, setup_detail_page, update_device};
+mod state;
+pub use state::StateAction;
 
 mod live;
 use live::ws_handler;
@@ -25,6 +27,11 @@ use live::ws_handler;
 #[derive(Debug)]
 pub enum StreamCommand {
     ReloadDevices,
+    UpdateState {
+        action: StateAction,
+        name: Option<String>,
+        respond_to: oneshot::Sender<Result<(), String>>,
+    },
 }
 
 #[derive(Clone)]
@@ -98,6 +105,7 @@ pub async fn run_server(
         .route("/setup/new", post(handle_new_device))
         .route("/setup/{slug}", get(setup_detail_page))
         .route("/setup/{slug}", post(update_device))
+        .merge(state::router(state.clone().into()))
         .route("/ws", get({
             let clients_for_ws = clients.clone();
             move |ws| ws_handler(ws, clients_for_ws)
@@ -106,7 +114,7 @@ pub async fn run_server(
         .layer(CompressionLayer::new())
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
     println!("Server listening on http://{}", addr);
 
     let listener = TcpListener::bind(addr).await?;
@@ -120,6 +128,7 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("index", "./templates/index.hbs").unwrap();
     handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
+    handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
     handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     Arc::new(handlebars)
