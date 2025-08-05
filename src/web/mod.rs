@@ -19,6 +19,7 @@ use sqlx::PgPool;
 mod setup;
 use setup::{setup_page, handle_new_device, setup_detail_page, update_device};
 mod state;
+mod tests;
 pub use state::StateAction;
 
 mod live;
@@ -106,6 +107,7 @@ pub async fn run_server(
         .route("/setup/{slug}", get(setup_detail_page))
         .route("/setup/{slug}", post(update_device))
         .merge(state::router(state.clone().into()))
+        .merge(tests::router(state.clone().into()))
         .route("/ws", get({
             let clients_for_ws = clients.clone();
             move |ws| ws_handler(ws, clients_for_ws)
@@ -129,6 +131,7 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
     handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
+    handlebars.register_template_file("tests", "./templates/tests.hbs").unwrap();
     handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     Arc::new(handlebars)

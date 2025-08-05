@@ -360,18 +360,18 @@ footer {
   background-color: #f9f9f9;
 }
 
-footer h4 {
+footer h2 {
   margin: 0;
   font-size: 1.25rem;
 }
 
-footer h4 a {
+footer h2 a {
   text-decoration: none;
   color: #006400;
   transition: color 0.3s;
 }
 
-footer h4 a:hover {
+footer h2 a:hover {
   color: #228b22;
 }
 
@@ -471,3 +471,12 @@ th {
   text-decoration: underline;
 }
 
+.ms {
+  font-family: monospace;
+}
+.right {
+  text-align: right;
+}
+.nowrap {
+  white-space: nowrap;
+}
