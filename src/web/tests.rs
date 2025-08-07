@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Path, State},
     response::{Html, IntoResponse},
     routing::get,
     Router,
@@ -7,6 +7,7 @@ use axum::{
 use handlebars::Handlebars;
 use serde::Serialize;
 use serde_json::json;
+use sqlx::Error;
 use std::sync::Arc;
 
 use crate::web::AppState;
@@ -19,15 +20,26 @@ struct TestOverview {
     start_ts: chrono::NaiveDateTime,
     end_ts: Option<chrono::NaiveDateTime>,
     start_time: String,
-    duration_hms: String,
+    duration_hms: Option<String>,
     duration_sec: Option<f64>,   
     joules: Option<String>,
     temperature: Option<String>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct States {
+    id: i32,
+    name: String,
+    start_time: chrono::NaiveDateTime,
+    duration_hms: Option<String>,
+    joules: Option<f64>,
+    avg_watt: Option<f64>,
+}
+
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/tests", get(get_tests))
+        .route("/test/{slug}", get(get_test))
         .with_state(state)
 }
 
@@ -47,6 +59,39 @@ async fn get_tests(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     };
 
     render_with_layout(&state.hb, "tests", &json!({ "tests": tests }), "Testoversigt")
+}
+
+async fn get_test(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let test = match sqlx::query!("SELECT id, name FROM test_sessions WHERE slug = $1", slug).fetch_one(&state.db).await {
+        Ok(data) => data,
+        Err(Error::RowNotFound) => {
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                format!("Ingen enhed med slug: {}", slug),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, ts.start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS'::text) AS duration_hms, (SELECT ROUND(SUM(value)::NUMERIC, 2)::FLOAT8 FROM measurements m WHERE m.session_id = $1 AND timestamp BETWEEN ts.start_time AND ts.end_time AND key = 'joules') as joules, (SELECT ROUND(AVG(value)::NUMERIC, 1)::FLOAT8 FROM measurements m WHERE m.session_id = $1 AND timestamp BETWEEN ts.start_time AND ts.end_time AND key = 'apower') as avg_watt FROM test_states ts WHERE ts.session_id = $1").bind(test.id).fetch_all(&state.db).await {
+        Ok(data) => data,
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    render_with_layout(&state.hb, "test_details", &json!({ "title": &test.name, "states": &states }), &slug)
 }
 
 fn render_with_layout<T: Serialize>(

@@ -16,7 +16,7 @@
       <tr>
         <td>{{this.name}}</td>
         <td class="ms nowrap">{{this.start_time}}</td>
-        <td class="ms right">{{this.duration_hms}}</td>
+        <td class="ms right">{{#if this.duration_hms}}{{this.duration_hms}}{{else}}Active{{/if}}</td>
         <td class="ms right">{{this.joules}}</td>
         <td class="ms right">{{this.temperature}}</td>
         <td>

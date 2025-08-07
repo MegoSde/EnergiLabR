@@ -132,6 +132,7 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
     handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
     handlebars.register_template_file("tests", "./templates/tests.hbs").unwrap();
+    handlebars.register_template_file("test_details", "./templates/test_details.hbs").unwrap();
     handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     Arc::new(handlebars)
