@@ -30,7 +30,7 @@ struct TestOverview {
 struct States {
     id: i32,
     name: String,
-    start_time: chrono::NaiveDateTime,
+    start_time: String,
     duration_hms: Option<String>,
     joules: Option<f64>,
     avg_watt: Option<f64>,
@@ -80,7 +80,7 @@ async fn get_test(Path(slug): Path<String>, State(state): State<Arc<AppState>>) 
         }
     };
 
-    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, ts.start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS'::text) AS duration_hms, (SELECT ROUND(SUM(value)::NUMERIC, 2)::FLOAT8 FROM measurements m WHERE m.session_id = $1 AND timestamp BETWEEN ts.start_time AND ts.end_time AND key = 'joules') as joules, (SELECT ROUND(AVG(value)::NUMERIC, 1)::FLOAT8 FROM measurements m WHERE m.session_id = $1 AND timestamp BETWEEN ts.start_time AND ts.end_time AND key = 'apower') as avg_watt FROM test_states ts WHERE ts.session_id = $1").bind(test.id).fetch_all(&state.db).await {
+    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, to_char(ts.start_time, 'YYYY-MM-DD HH24:MI:SS') AS start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS') AS duration_hms, ROUND(SUM(CASE WHEN m.key = 'joules' THEN m.value ELSE 0 END)::NUMERIC, 2)::FLOAT8 AS joules, ROUND(AVG(CASE WHEN m.key = 'apower' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_watt FROM test_states ts LEFT JOIN measurements m ON m.session_id = ts.session_id AND m.timestamp BETWEEN ts.start_time AND ts.end_time AND m.key IN ('joules', 'apower') WHERE ts.session_id = $1 GROUP BY ts.id").bind(test.id).fetch_all(&state.db).await {
         Ok(data) => data,
         Err(e) => {
             return (
