@@ -227,7 +227,7 @@ END;
 $function$
 ;
 
-CREATE EXTENSION IF NOT EXISTS unaccent
+CREATE EXTENSION IF NOT EXISTS unaccent;
 
 CREATE OR REPLACE FUNCTION public.slugify(text)
  RETURNS text
