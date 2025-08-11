@@ -168,7 +168,7 @@ h2 {
 
 /* Device sections */
 h3 {
-  margin: 1.2rem 0 0.5rem;
+  margin: 0rem 0 0.5rem;
 }
 
 ul {
@@ -189,7 +189,7 @@ li {
   height: 0.3em;
   background-color: #1f7a1f;
   border-radius: 50%;
-  vertical-align: top;
+  vertical-align: middle;
   animation: dotfade 0.6s ease forwards;
 }
 

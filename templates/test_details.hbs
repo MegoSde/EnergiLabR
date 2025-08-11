@@ -8,15 +8,15 @@
       <th>Varighed (min)</th>
       <th style="text-align: right;">J</th>
       <th style="text-align: right;">Watt (AVG)</th>
-      <th style="text-align: right;">CPU%</th>
+      <th style="text-align: right;">CPU% (AVG)</th>
     </tr>
   </thead>
   <tbody>
     {{#each states}}
       <tr>
         <td>{{name}}</td>
-        <td style="text-align: left;">{{start_time}}</td>
-        <td style="text-align: left;">{{duration_hms}}</td>
+        <td>{{start_time}}</td>
+        <td>{{duration_hms}}</td>
         <td style="text-align: right;">{{joules}}</td>
         <td style="text-align: right;">{{avg_watt}}</td>
         <td style="text-align: right;">{{avg_cpu}}</td>

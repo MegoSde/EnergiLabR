@@ -72,6 +72,59 @@ CREATE TABLE IF NOT EXISTS public.measurements (
 	CONSTRAINT measurements_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS public.compressed_measurements (
+	id serial4 NOT NULL,
+	session_id int4 NULL,
+	"from" timestamp NOT NULL,
+	"to" timestamp NOT NULL,
+	"source" text NOT NULL,
+	"key" text NOT NULL,
+	value float8 NOT NULL,
+	CONSTRAINT compressed_measurements_pkey PRIMARY KEY (id),
+	CONSTRAINT compressed_measurements_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
+);
+
+CREATE OR REPLACE FUNCTION public.compress_measurements(p_session_id integer)
+ RETURNS void
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+  entry RECORD;
+  current_value float8;
+  prev_key text;
+  prev_source text;
+  prev_ts timestamp;
+  start_ts timestamp;
+  threshold FLOAT8 := 0.1;
+BEGIN
+  DELETE FROM compressed_measurements where session_id=p_session_id;
+
+  FOR entry IN
+    SELECT key, value, source, timestamp FROM measurements where key IN ('apower', 'cpu') and session_id=p_session_id ORDER BY key, source, timestamp
+  LOOP
+    IF current_value IS NULL THEN
+      current_value := entry.value;
+      start_ts := entry.timestamp;
+      prev_key := entry.key;
+      prev_source := entry.source;
+    ELSIF prev_source != entry.source OR prev_key != entry.key OR entry.value NOT BETWEEN current_value - threshold AND current_value + threshold THEN
+      INSERT INTO compressed_measurements(session_id, "from", "to", source, key, value) VALUES (p_session_id, start_ts, prev_ts, prev_source, prev_key, current_value);
+      current_value := entry.value;
+      start_ts := entry.timestamp;
+      prev_key := entry.key;
+      prev_source := entry.source;
+    END IF;
+    
+    prev_ts := entry.timestamp;
+  END LOOP;
+
+  if current_value IS NOT NULL THEN
+    INSERT INTO compressed_measurements(session_id, "from", "to", source, key, value) VALUES (p_session_id, start_ts, prev_ts, prev_source, prev_key, current_value);
+  END IF;
+END;
+$function$
+;
+
 CREATE TABLE IF NOT EXISTS public.test_measurement_entry (
 	id serial4 NOT NULL,
 	config_id int4 NOT NULL,
