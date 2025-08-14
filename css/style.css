@@ -52,7 +52,7 @@ header .logo img {
 }
 
 .menu-icon:hover .nav-bar {
-    background-color: #1f7a1f;
+  background-color: #1f7a1f;
 }
 
 #menu-toggle:checked + .menu-icon .nav-bar:nth-child(1) {
@@ -64,7 +64,7 @@ header .logo img {
 }
 
 #menu-toggle:checked + .menu-icon .nav-bar:nth-child(3) {
-  transform: rotate(40deg) translate(-7px,-7px);
+  transform: rotate(40deg) translate(-7px, -7px);
 }
 
 /* === NAVIGATION === */
@@ -194,9 +194,18 @@ li {
 }
 
 @keyframes dotfade {
-  0%   { opacity: 1; transform: scale(1); }
-  50%  { opacity: 1; transform: scale(1.3); }
-  100% { opacity: 0; transform: scale(0.5); }
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
 }
 
 #live-data {
@@ -223,13 +232,11 @@ li {
   background: #f9f9f9;
   display: flex;
   flex-direction: column;
-  box-shadow:
-    0px 1px 2px rgba(0, 0, 0, 0.3),
-    0px 1px 3px rgba(0, 0, 0, 0.15);
+  box-shadow: 0px 1px 2px rgba(0, 0, 0, 0.3), 0px 1px 3px rgba(0, 0, 0, 0.15);
 }
 
 .measurementdevice li {
-    list-style-type: none;
+  list-style-type: none;
 }
 
 .connecting h2::after {
@@ -245,14 +252,21 @@ li {
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 0.2; transform: scale(0.9); }
-  50%      { opacity: 1;   transform: scale(1.4); }
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
 }
 
 section {
-    max-width: 900px;
-    margin: 0 auto;
-    padding: 2rem 1rem;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
 }
 
 .gaf-hero {
@@ -287,9 +301,7 @@ section {
   background: #fff;
   border: 1px solid #ccc;
   padding: 1.5rem;
-  box-shadow:
-    0px 1px 2px rgba(0, 0, 0, 0.3),
-    0px 1px 3px rgba(0, 0, 0, 0.15);
+  box-shadow: 0px 1px 2px rgba(0, 0, 0, 0.3), 0px 1px 3px rgba(0, 0, 0, 0.15);
 }
 
 .gaf-column h2 {
@@ -333,7 +345,6 @@ section {
   color: white;
   font-weight: 500;
 }
-
 
 /* Kildehenvisning */
 .gaf-source {
@@ -401,7 +412,7 @@ footer h2 a:hover {
 /* === PAGE LAYOUT === */
 
 main {
-    min-height: calc(100vh - 110px); /* træk headerhøjde fra */
+  min-height: calc(100vh - 110px); /* træk headerhøjde fra */
 }
 
 /* === TABLE STYLING === */
@@ -411,7 +422,8 @@ table {
   margin-bottom: 2rem;
 }
 
-th, td {
+th,
+td {
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid #ccc;
   text-align: left;
@@ -479,4 +491,10 @@ th {
 }
 .nowrap {
   white-space: nowrap;
+}
+
+#graph {
+  display: block;
+  margin: 0 auto 2rem;
+  width: 80%;
 }

@@ -24,3 +24,13 @@
     {{/each}}
   </tbody>
 </table>
+
+<canvas id="graph" width="1920" height="1080">
+
+</canvas>
+
+<script type="module">
+  import init, { fetch_and_decode } from "/pkg/graph/wasm_graph.js";
+  
+  init().then(() => fetch_and_decode(`/test/{{slug}}/graph`));
+</script>

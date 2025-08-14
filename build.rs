@@ -10,11 +10,13 @@ fn main() {
     prost_build::compile_protos(
         &[
             "proto/cpu_net_status.proto",
-            "proto/live_data.proto"
+            "proto/live_data.proto",
+            "proto/graph.proto",
         ],
-        &["proto/"]
-    ).expect("Failed to compile .proto files");
-    
+        &["proto/"],
+    )
+    .expect("Failed to compile .proto files");
+
     // === Minificér css/style.css og skriv til templates/_inline_style.hbs ===
     let input_path = Path::new("css/style.css");
     let output_path = Path::new("templates/_inline_style.hbs");
@@ -25,8 +27,8 @@ fn main() {
         .read_to_string(&mut input)
         .expect("Failed to read css/style.css");
 
-    let stylesheet = StyleSheet::parse(&input, ParserOptions::default())
-        .expect("Failed to parse CSS");
+    let stylesheet =
+        StyleSheet::parse(&input, ParserOptions::default()).expect("Failed to parse CSS");
 
     let minified = stylesheet
         .to_css(PrinterOptions {
@@ -40,4 +42,3 @@ fn main() {
         .and_then(|mut f| f.write_all(minified.code.as_bytes()))
         .expect("Failed to write templates/_inline_style.hbs");
 }
-
