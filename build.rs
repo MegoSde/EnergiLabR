@@ -8,11 +8,7 @@ use lightningcss::stylesheet::{ParserOptions, StyleSheet};
 fn main() {
     // === Protobuf-kompilering ===
     prost_build::compile_protos(
-        &[
-            "proto/cpu_net_status.proto",
-            "proto/live_data.proto",
-            "proto/graph.proto",
-        ],
+        &["proto/cpu_net_status.proto", "proto/live_data.proto"],
         &["proto/"],
     )
     .expect("Failed to compile .proto files");
