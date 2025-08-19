@@ -25,12 +25,13 @@
   </tbody>
 </table>
 
-<canvas id="graph" width="1920" height="1080">
-
-</canvas>
-
-<script type="module">
-  import init, { fetch_and_decode } from "/pkg/graph/wasm_graph.js";
-  
-  init().then(() => fetch_and_decode(`/test/{{slug}}/graph`));
-</script>
+<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -20 2000 1120" fill="none">
+  <line x1="0" y1="1080" x2="1920" y2="1080" stroke="black" stroke-width="5" />
+  <line x1="0" y1="0" x2="0" y2="1080" stroke="black" stroke-width="5" />  
+  {{#each paths}}
+    <path d="{{this}}" stroke-width="5"/>
+  {{/each}}
+  {{#each axis}}
+    <text x="{{x}}" y="{{y}}" class="{{#if x_axis}}x{{else}}y{{/if}}">{{value}}</text>
+  {{/each}}
+</svg>
