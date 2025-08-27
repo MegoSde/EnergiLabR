@@ -1,18 +1,17 @@
 use axum::{
     Router,
     extract::{Path, State},
-    response::{Html, IntoResponse},
+    http::{StatusCode, header},
+    response::{Html, IntoResponse, Response},
     routing::get,
 };
 use handlebars::Handlebars;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::{Error, Pool, Postgres};
-use std::{collections::HashMap, sync::Arc, vec};
+use std::{cmp, collections::HashMap, sync::Arc, vec};
 
 use crate::web::AppState;
-
-include!(concat!(env!("OUT_DIR"), "/graph.rs"));
 
 #[derive(Serialize, sqlx::FromRow)]
 struct TestOverview {
@@ -44,13 +43,39 @@ struct AxisInfo {
     value: String,
     x: i32,
     y: i32,
-    x_axis: bool,
+}
+
+#[derive(Serialize)]
+struct GridLine {
+    x: i32,
+}
+
+#[derive(Serialize)]
+struct GraphData {
+    path: String,
+    color: String,
+    axis: Vec<AxisInfo>,
+    enhed: String,
+    index: i32,
+    key: String,
+    source: String,
+}
+
+#[derive(Serialize)]
+struct GraphState {
+    from_ts: i32,
+    to_ts: i32,
+    name: String,
+    color: String,
+    text_x: i32,
 }
 
 struct GroupData {
     rows: Vec<SVGRow>,
     min_value: f32,
     max_value: f32,
+    key: String,
+    source: String,
 }
 
 struct SVGRow {
@@ -58,6 +83,9 @@ struct SVGRow {
     to_ts: i32,
     value: f32,
 }
+
+const HEIGHT: f32 = 1080.0;
+const WIDTH: f32 = 1920.0;
 
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
@@ -116,7 +144,7 @@ async fn get_test(
         }
     };
 
-    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, to_char(ts.start_time, 'YYYY-MM-DD HH24:MI:SS') AS start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS') AS duration_hms, ROUND(SUM(CASE WHEN m.key = 'joules' THEN m.value ELSE 0 END)::NUMERIC, 2)::FLOAT8 AS joules, ROUND(AVG(CASE WHEN m.key = 'apower' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_watt, ROUND(AVG(CASE WHEN m.key = 'cpu' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_cpu FROM test_states ts LEFT JOIN measurements m ON m.session_id = ts.session_id AND m.timestamp BETWEEN ts.start_time AND ts.end_time AND m.key IN ('joules', 'apower', 'cpu') WHERE ts.session_id = $1 GROUP BY ts.id").bind(test.id).fetch_all(&state.db).await {
+    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, to_char(ts.start_time, 'YYYY-MM-DD HH24:MI:SS') AS start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS') AS duration_hms, ROUND(SUM(CASE WHEN m.key = 'joules' THEN m.value ELSE 0 END)::NUMERIC, 2)::FLOAT8 AS joules, ROUND(AVG(CASE WHEN m.key = 'apower' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_watt, ROUND(AVG(CASE WHEN m.key = 'cpu' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_cpu FROM test_states ts LEFT JOIN measurements m ON m.session_id = ts.session_id AND m.timestamp BETWEEN ts.start_time AND ts.end_time AND m.key IN ('joules', 'apower', 'cpu') WHERE ts.session_id = $1 GROUP BY ts.id ORDER BY id asc").bind(test.id).fetch_all(&state.db).await {
         Ok(data) => data,
         Err(e) => {
             return (
@@ -127,19 +155,29 @@ async fn get_test(
         }
     };
 
-    let (paths, axis) = get_graph(test.id, &state.db).await;
+    let (graphs, axis, graph_states, lines) = get_graph(test.id, &state.db).await;
 
     render_with_layout(
         &state.hb,
         "test_details",
-        &json!({ "title": &test.name, "slug": slug, "paths": paths, "axis": axis, "states": &states }),
+        &json!({ "title": &test.name, "slug": slug, "graphs": graphs, "axis": axis, "states": &states, "graph_states": graph_states, "lines": lines }),
         &slug,
     )
 }
 
-async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>) {
-    let mut paths: Vec<String> = vec![];
+async fn get_graph(
+    id: i32,
+    db: &Pool<Postgres>,
+) -> (
+    Vec<GraphData>,
+    Vec<AxisInfo>,
+    Vec<GraphState>,
+    Vec<GridLine>,
+) {
+    let mut graphs: Vec<GraphData> = vec![];
     let mut axis: Vec<AxisInfo> = vec![];
+    let mut graph_states: Vec<GraphState> = vec![];
+    let mut lines: Vec<GridLine> = vec![];
 
     let rows = match sqlx::query!(
         r#"
@@ -154,7 +192,7 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
         .await
         {
             Ok(data) => data,
-            Err(_) => return (paths, axis),
+            Err(_) => return (graphs, axis, graph_states, lines),
     };
 
     let mut grouped: HashMap<(String, String), GroupData> = HashMap::new();
@@ -191,6 +229,8 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
                 }],
                 min_value: val,
                 max_value: val,
+                key: row.key.clone(),
+                source: row.source.clone(),
             });
 
         if from_ts < start_time {
@@ -202,7 +242,45 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
     }
 
     let diff = end_time - start_time;
-    let width: f32 = 1920.0 / diff as f32;
+    let width: f32 = WIDTH / diff as f32;
+
+    let states = sqlx::query!(
+        r#"
+        SELECT name, extract(epoch from start_time)::int AS start_ts, extract(epoch from end_time)::int AS end_ts
+        FROM test_states
+        WHERE session_id = $1
+        ORDER BY start_time
+        "#,
+        id
+    )
+    .fetch_all(db)
+    .await
+    .unwrap_or_default();
+
+    graph_states = states
+        .into_iter()
+        .map(|s| {
+            let from = ((s.start_ts.unwrap_or(0) - start_time) as f32 * width).floor() as i32;
+            let to =
+                (cmp::min(s.end_ts.unwrap_or(0) - start_time, diff) as f32 * width).floor() as i32;
+
+            let color = match s.name.as_str() {
+                "Idle" => "#e7e7e7",
+                "Warmup" => "#f6f2cf",
+                "Work" => "#d2e6d3",
+                "Cooldown" => "#f6e1c3",
+                _ => "#eee",
+            }
+            .to_string();
+            GraphState {
+                name: s.name,
+                from_ts: from,
+                to_ts: to - from,
+                color,
+                text_x: (to + from) / 2,
+            }
+        })
+        .collect();
 
     let step = match diff {
         0..=10 => 1,
@@ -210,47 +288,104 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
         51..=100 => 5,
         101..=200 => 10,
         201..=500 => 20,
-        _ => 50,
+        501..=1000 => 50,
+        1001..=2000 => 100,
+        2001..=5000 => 200,
+        _ => 500,
     };
 
-    for n in (0..=diff).step_by(step) {
+    axis.push(AxisInfo {
+        value: "0".to_string(),
+        x: 0,
+        y: 1100,
+    });
+
+    for n in ((step as i32)..=diff).step_by(step) {
+        let x = (n as f32 * width) as i32;
         axis.push(AxisInfo {
             value: n.to_string(),
-            x: (n as f32 * width) as i32,
+            x,
             y: 1100,
-            x_axis: true,
         });
+        lines.push(GridLine { x });
     }
 
-    for (index, (_, group)) in grouped.iter().enumerate() {
-        let mut path = String::new();
+    let mut grouped_vec: Vec<((String, String), GroupData)> = grouped.into_iter().collect();
+    grouped_vec.sort_by(|a, b| a.0.cmp(&b.0));
 
-        let diff = group.max_value - group.min_value;
-        let height: f32 = 1080.0 / diff as f32;
-
-        let step = match diff {
-            d if d <= 1.0 => 0.1,
-            d if d <= 5.0 => 0.2,
-            d if d <= 10.0 => 0.5,
-            d if d <= 20.0 => 1.0,
-            d if d <= 50.0 => 5.0,
-            d if d <= 100.0 => 10.0,
-            _ => 20.0,
+    for (index, (_, group)) in grouped_vec.iter_mut().enumerate() {
+        let mut graph = GraphData {
+            path: String::new(),
+            color: match group.key.as_str() {
+                "cpu" => "red",
+                "apower" => "#3da6cc",
+                _ => "black",
+            }
+            .to_string(),
+            axis: vec![],
+            enhed: match group.key.as_str() {
+                "cpu" => "%",
+                "apower" => "W",
+                _ => "",
+            }
+            .to_string(),
+            index: -10 - index as i32 * 30,
+            key: group.key.clone(),
+            source: group.source.clone(),
         };
 
-        let mut v = group.min_value;
-        while v <= group.max_value {
-            let label = if diff < 5.0 {
-                format!("{:.1}", v)
-            } else {
-                format!("{:.0}", v)
-            };
+        let mut diff = group.max_value - group.min_value;
+        if diff == 0.0 {
+            let label = format!("{:.1}", group.min_value);
+            let y = (1080.0 / 2.0) as i32;
 
-            axis.push(AxisInfo {
+            graph.axis.push(AxisInfo {
                 value: label,
                 x: -10 - index as i32 * 30,
-                y: 1080 - ((v - group.min_value) * height).floor() as i32,
-                x_axis: false,
+                y: y,
+            });
+
+            let row = &group.rows[0];
+            graph.path.push_str(&format!(
+                "M {} {}",
+                ((row.from_ts - start_time) as f32 * width).floor(),
+                y
+            ));
+
+            if row.from_ts != row.to_ts {
+                graph.path.push_str(&format!(
+                    " {} {}",
+                    ((row.to_ts - start_time) as f32 * width).floor(),
+                    y
+                ));
+            }
+            graphs.push(graph);
+            continue;
+        }
+
+        let factor = match diff {
+            0.0..=10.0 => 10.0,
+            10.1..=100.0 => 1.0,
+            _ => 0.1,
+        };
+
+        let step = (diff / 5.0 * factor).ceil() / factor;
+        diff = step * 5.0;
+
+        let height: f32 = HEIGHT / diff as f32;
+
+        let mut v = 0.0;
+        while v <= diff {
+            let label = if diff < 5.0 {
+                format!("{:.1}", v + group.min_value)
+            } else {
+                format!("{:.0}", v + group.min_value)
+            };
+
+            graph.axis.push(AxisInfo {
+                value: label,
+                x: -10 - index as i32 * 30,
+                y: 1080 - (v * height).floor() as i32,
             });
 
             v += step;
@@ -259,15 +394,15 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
         for row in &group.rows {
             let y = 1080.0 - ((row.value - group.min_value) as f32 * height).floor();
 
-            if path.is_empty() {
-                path.push_str(&format!(
+            if graph.path.is_empty() {
+                graph.path.push_str(&format!(
                     "M {} {}",
                     ((row.from_ts - start_time) as f32 * width).floor(),
                     y
                 ));
 
                 if row.from_ts != row.to_ts {
-                    path.push_str(&format!(
+                    graph.path.push_str(&format!(
                         " {} {}",
                         ((row.to_ts - start_time) as f32 * width).floor(),
                         y
@@ -277,24 +412,24 @@ async fn get_graph(id: i32, db: &Pool<Postgres>) -> (Vec<String>, Vec<AxisInfo>)
             }
 
             if row.from_ts != row.to_ts {
-                path.push_str(&format!(
+                graph.path.push_str(&format!(
                     " {} {}",
                     ((row.from_ts - start_time) as f32 * width).floor(),
                     y
                 ));
             }
 
-            path.push_str(&format!(
+            graph.path.push_str(&format!(
                 " {} {}",
                 ((row.to_ts - start_time) as f32 * width).floor(),
                 y
             ));
         }
 
-        paths.push(path);
+        graphs.push(graph);
     }
 
-    return (paths, axis);
+    return (graphs, axis, graph_states, lines);
 }
 
 fn render_with_layout<T: Serialize>(

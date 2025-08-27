@@ -1,11 +1,17 @@
 // src/web/state.rs
-use axum::{extract::{Form, State}, response::{IntoResponse, Html}, routing::get, Router, http::StatusCode};
+use crate::web::{AppState, StreamCommand};
+use axum::{
+    Router,
+    extract::{Form, State},
+    http::StatusCode,
+    response::{Html, IntoResponse},
+    routing::get,
+};
 use handlebars::Handlebars;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::oneshot;
-use crate::web::{AppState, StreamCommand};
 
 #[derive(Serialize)]
 struct StateContext {
@@ -25,7 +31,7 @@ impl StateContext {
         let suggested_name = match (&active_test, current_state.as_deref()) {
             (Some(_), Some("Idle")) => Some("Warmup".to_string()),
             (Some(_), Some("Warmup")) => Some("Work".to_string()),
-            (Some(_), Some("Work")) => Some("Warmdown".to_string()),
+            (Some(_), Some("Work")) => Some("Cooldown".to_string()),
             _ => None,
         };
 
@@ -38,7 +44,6 @@ impl StateContext {
         }
     }
 }
-
 
 #[derive(Deserialize)]
 struct StateForm {
@@ -61,12 +66,7 @@ pub fn router(state: Arc<AppState>) -> Router<AppState> {
 
 pub async fn get_state(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let (active_test, current_state) = get_active_test_and_state(&state.db).await;
-    let context = StateContext::with_suggestions(
-        active_test,
-        current_state,
-        None,
-        None,
-    );
+    let context = StateContext::with_suggestions(active_test, current_state, None, None);
 
     render_with_layout(&state.hb, "state", &context, "Stateoversigt")
 }
@@ -87,7 +87,7 @@ async fn post_state(
                 Some("Ukendt handling".into()),
                 Some("fail".into()),
             );
-            return render_with_layout(&state.hb, "state", &context, "Statefejl")
+            return render_with_layout(&state.hb, "state", &context, "Statefejl");
         }
     };
 
@@ -131,7 +131,8 @@ fn render_with_layout<T: Serialize>(
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Template fejl: {}", e),
-            ).into_response();
+            )
+                .into_response();
         }
     };
 
@@ -145,7 +146,8 @@ fn render_with_layout<T: Serialize>(
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Layout render fejl: {}", e),
-        ).into_response(),
+        )
+            .into_response(),
     }
 }
 
@@ -161,4 +163,3 @@ async fn get_active_test_and_state(db: &sqlx::PgPool) -> (Option<String>, Option
         None => (None, None),
     }
 }
-

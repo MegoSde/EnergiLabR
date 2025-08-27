@@ -25,13 +25,39 @@
   </tbody>
 </table>
 
-<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -20 2000 1120" fill="none">
-  <line x1="0" y1="1080" x2="1920" y2="1080" stroke="black" stroke-width="5" />
-  <line x1="0" y1="0" x2="0" y2="1080" stroke="black" stroke-width="5" />  
-  {{#each paths}}
-    <path d="{{this}}" stroke-width="5"/>
+<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -40 2030 1140" fill="none">
+  {{#each graph_states}}
+    <rect x="{{from_ts}}" y="0" width="{{to_ts}}" height="1080" fill="{{color}}"></rect>
+    <text x="{{text_x}}" y="540" class="x">{{name}}</text>
   {{/each}}
+  <line x1="0" y1="0" x2="1920" y2="0" />
+  <line x1="0" y1="216" x2="1920" y2="216"/>
+  <line x1="0" y1="432" x2="1920" y2="432"/>
+  <line x1="0" y1="648" x2="1920" y2="648"/>
+  <line x1="0" y1="864" x2="1920" y2="864"/>
+  {{#each lines}}
+    <line x1="{{x}}" y1="0" x2="{{x}}" y2="1080"/>
+  {{/each}}
+  <line x1="0" y1="1080" x2="1920" y2="1080" class="axis"/>
+  <line x1="0" y1="0" x2="0" y2="1080" class="axis"/>
   {{#each axis}}
-    <text x="{{x}}" y="{{y}}" class="{{#if x_axis}}x{{else}}y{{/if}}">{{value}}</text>
+    <text x="{{x}}" y="{{y}}" class="x">{{value}}</text>
   {{/each}}
+  {{#each graphs}}
+    <path d="{{path}}" stroke-width="5" stroke="{{color}}"/>
+    {{#each axis}}
+      <text x="{{x}}" y="{{y}}" class="y" stroke="{{../color}}">{{value}}</text>
+    {{/each}}
+    <text x="{{index}}" y="-20" class="y" stroke="{{color}}">{{enhed}}</text>
+  {{/each}}
+  <text x="1925" y="1085">sek.</text>
 </svg>
+
+<div class="graph-info mb-1">
+  {{#each graphs}}
+    <div class="graph-info gap-0.5">
+      <div class="square" style="background-color: {{color}};"></div>
+      <span>{{key}} ({{source}})</span>
+    </div>
+  {{/each}}
+</div>
