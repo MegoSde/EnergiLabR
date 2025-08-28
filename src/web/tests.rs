@@ -2,7 +2,7 @@ use axum::{
     Router,
     extract::{Path, State},
     http::{StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse},
     routing::get,
 };
 use handlebars::Handlebars;
@@ -70,6 +70,16 @@ struct GraphState {
     text_x: i32,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct RawData {
+    id: i32,
+    session_id: Option<i32>,
+    timestamp: chrono::NaiveDateTime,
+    source: String,
+    key: String,
+    value: f64,
+}
+
 struct GroupData {
     rows: Vec<SVGRow>,
     min_value: f32,
@@ -91,6 +101,7 @@ pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/tests", get(get_tests))
         .route("/test/{slug}", get(get_test))
+        .route("/test/{slug}/data", get(get_raw_data))
         .with_state(state)
 }
 
@@ -163,6 +174,92 @@ async fn get_test(
         &json!({ "title": &test.name, "slug": slug, "graphs": graphs, "axis": axis, "states": &states, "graph_states": graph_states, "lines": lines }),
         &slug,
     )
+}
+
+async fn get_raw_data(
+    Path(slug): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let test = match sqlx::query!("SELECT id, name FROM test_sessions WHERE slug = $1", slug)
+        .fetch_one(&state.db)
+        .await
+    {
+        Ok(data) => data,
+        Err(Error::RowNotFound) => {
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                format!("Ingen enhed med slug: {}", slug),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let rows = match sqlx::query_as::<_, RawData>(
+        r#"
+        SELECT id, session_id, timestamp, source, key, value
+        FROM measurements
+        where session_id = $1
+        ORDER BY id
+        "#,
+    )
+    .bind(test.id)
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(data) => data,
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to fetch data".to_string(),
+            )
+                .into_response();
+        }
+    };
+
+    let mut wtr = csv::WriterBuilder::new()
+        .delimiter(b';')
+        .from_writer(vec![]);
+
+    for row in rows {
+        if let Err(_) = wtr.serialize(row) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to serialize CSV".to_string(),
+            )
+                .into_response();
+        }
+    }
+
+    let csv_data = match String::from_utf8(wtr.into_inner().unwrap()) {
+        Ok(csv) => csv,
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to convert CSV to UTF-8".to_string(),
+            )
+                .into_response();
+        }
+    };
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv"),
+            (
+                header::CONTENT_DISPOSITION,
+                &format!("attachment; filename=\"{}_data.csv\"", slug),
+            ),
+        ],
+        csv_data,
+    )
+        .into_response()
 }
 
 async fn get_graph(
