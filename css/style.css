@@ -557,3 +557,45 @@ line {
   justify-content: space-between;
   margin: 0 1rem;
 }
+
+path {
+  stroke-width: 4;
+}
+
+.range {
+  stroke-width: 0;
+}
+
+.cpu {
+  stroke: red;
+  background-color: red;
+}
+
+.cpu.range {
+  fill: #ff000060;
+}
+
+.apower {
+  stroke: #3da6cc;
+  background-color: #3da6cc;
+}
+
+.apower.range {
+  fill: #3da6cc60;
+}
+
+.Idle {
+  fill: #e7e7e7;
+}
+
+.Warmup {
+  fill: #f6f2cf;
+}
+
+.Work {
+  fill: #d2e6d3;
+}
+
+.Cooldown {
+  fill: #f6e1c3;
+}

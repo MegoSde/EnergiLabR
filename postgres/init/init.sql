@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS public.test_sessions (
 	end_time timestamp NULL,
 	config_id int4 NULL,
 	summary jsonb NULL,
+  graph_data jsonb NULL,
 	slug text NULL,
 	CONSTRAINT test_sessions_pkey PRIMARY KEY (id),
 	CONSTRAINT test_sessions_slug_key UNIQUE (slug),
@@ -72,55 +73,150 @@ CREATE TABLE IF NOT EXISTS public.measurements (
 	CONSTRAINT measurements_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS public.compressed_measurements (
-	id serial4 NOT NULL,
-	session_id int4 NULL,
-	"from" timestamp NOT NULL,
-	"to" timestamp NOT NULL,
-	"source" text NOT NULL,
-	"key" text NOT NULL,
-	value float8 NOT NULL,
-	CONSTRAINT compressed_measurements_pkey PRIMARY KEY (id),
-	CONSTRAINT compressed_measurements_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
-);
-
-CREATE OR REPLACE FUNCTION public.compress_measurements(p_session_id integer)
+CREATE OR REPLACE FUNCTION public.generate_graph(p_session_id integer)
  RETURNS void
  LANGUAGE plpgsql
 AS $function$
 DECLARE
-  entry RECORD;
-  current_value float8;
-  prev_key text;
-  prev_source text;
-  prev_ts timestamp;
-  start_ts timestamp;
-  threshold FLOAT8 := 0.1;
+CANVAS_WIDTH float := 1920.0;
+CANVAS_HEIGHT float := 1080.0;
+x_point_amount int := 120;
+y_point_amount int := 7;
+min_max RECORD;
+point_value RECORD;
+state RECORD;
+height float;
+width float;
+first boolean;
+index int := 0;
+min_time int;
+max_time int;
+result jsonb := '{}';
+paths jsonb := '[]';
+time_span int;
 BEGIN
-  DELETE FROM compressed_measurements where session_id=p_session_id;
+  width := CANVAS_WIDTH / (x_point_amount-1);
+  select extract(epoch from min(timestamp)), extract(epoch from max(timestamp)) into min_time, max_time from measurements where session_id = p_session_id;
+  time_span := max_time-min_time;
 
-  FOR entry IN
-    SELECT key, value, source, timestamp FROM measurements where key IN ('apower', 'cpu') and session_id=p_session_id ORDER BY key, source, timestamp
+  DECLARE
+    states jsonb := '[]';
+  BEGIN
+    FOR state IN
+      SELECT name, extract(epoch from start_time) AS start_ts, extract(epoch from end_time) AS end_ts FROM test_states WHERE session_id = p_session_id ORDER BY start_time
+    LOOP
+      states := states || jsonb_build_array(jsonb_build_object(
+        'name', state.name,
+        'from_ts', FLOOR((state.start_ts - min_time) / time_span * CANVAS_WIDTH),
+        'to_ts', FLOOR((LEAST(state.end_ts, max_time) - state.start_ts) / time_span * CANVAS_WIDTH),
+        'text_x', FLOOR(((state.end_ts + state.start_ts) / 2 - min_time) / time_span * CANVAS_WIDTH)
+      ));
+    END LOOP;
+    result := result || jsonb_build_object('states', states);
+  END;
+
+  DECLARE
+    step int;
+    n int;
+    axis jsonb := '[]';
+  BEGIN
+    step := CASE 
+      WHEN time_span BETWEEN 0 AND 10 THEN 1
+      WHEN time_span BETWEEN 11 AND 50 THEN 2
+      WHEN time_span BETWEEN 51 AND 100 THEN 5
+      WHEN time_span BETWEEN 101 AND 200 THEN 10
+      WHEN time_span BETWEEN 201 AND 500 THEN 20
+      WHEN time_span BETWEEN 501 AND 1000 THEN 50
+      WHEN time_span BETWEEN 1001 AND 2000 THEN 100
+      WHEN time_span BETWEEN 2001 AND 5000 THEN 200
+      ELSE 500
+    END;
+    n := step;
+    WHILE n <= time_span LOOP
+      axis := axis || jsonb_build_array(jsonb_build_object(
+        'value', n::text,
+        'x', FLOOR(n::numeric / time_span * CANVAS_WIDTH)
+      ));
+      n := n + step;
+    END LOOP;
+    result := result || jsonb_build_object('axis', axis);
+  END;
+
+  FOR min_max IN
+    select min(value) as min_value, max(value) as max_value, key, source from 
+      measurements where session_id = p_session_id and key in ('apower', 'cpu') group by key, source
   LOOP
-    IF current_value IS NULL THEN
-      current_value := entry.value;
-      start_ts := entry.timestamp;
-      prev_key := entry.key;
-      prev_source := entry.source;
-    ELSIF prev_source != entry.source OR prev_key != entry.key OR entry.value NOT BETWEEN current_value - threshold AND current_value + threshold THEN
-      INSERT INTO compressed_measurements(session_id, "from", "to", source, key, value) VALUES (p_session_id, start_ts, prev_ts, prev_source, prev_key, current_value);
-      current_value := entry.value;
-      start_ts := entry.timestamp;
-      prev_key := entry.key;
-      prev_source := entry.source;
-    END IF;
-    
-    prev_ts := entry.timestamp;
-  END LOOP;
+    DECLARE
+      diff float;
+      factor float;
+      step float;
+      path text;
+      max_range text;
+      min_range text;
+      v float := 0.0;
+      label text;
+      axis jsonb := '[]';
+    BEGIN
+      diff := min_max.max_value - min_max.min_value;
 
-  if current_value IS NOT NULL THEN
-    INSERT INTO compressed_measurements(session_id, "from", "to", source, key, value) VALUES (p_session_id, start_ts, prev_ts, prev_source, prev_key, current_value);
-  END IF;
+      factor := CASE
+        WHEN diff BETWEEN 0.0 AND 10.0 THEN 10.0
+        WHEN diff > 10.0 AND diff <= 100.0 THEN 1.0
+        ELSE 0.1
+      END;
+
+      step := ceil((diff / (y_point_amount-1) * factor)) / factor;
+      diff := step * (y_point_amount-1);
+      height := CANVAS_HEIGHT / diff;
+
+      FOR i IN 0..(y_point_amount-1) LOOP
+        v := i * step;
+
+        IF diff < 5.0 THEN
+          label := TO_CHAR(v + min_max.min_value, 'FM999999990.0');
+        ELSE
+          label := TO_CHAR(v + min_max.min_value, 'FM999999990');
+        END IF;
+
+        axis := axis || jsonb_build_array(jsonb_build_object(
+          'value', label,
+          'x', -10 - index * 30,
+          'y', FLOOR(CANVAS_HEIGHT - (v * height))::int
+        ));
+      END LOOP;
+
+      axis := axis || jsonb_build_array(jsonb_build_object(
+        'value', CASE min_max.key
+          WHEN 'cpu' THEN '%'
+          WHEN 'apower' THEN 'W'
+          ELSE ''
+        END,
+        'x', -10 - index * 30,
+        'y', -20
+      ));
+
+      first := false;
+      For point_value in 
+        select least(floor((extract(epoch from timestamp)-min_time)/(time_span) * 120), 119) as index, min(value), max(value), avg(value) as avg, key from measurements 
+          where session_id = p_session_id and key = min_max.key group by index, key order by index
+      LOOP
+        IF NOT first THEN
+          path := 'M' || ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.avg - min_max.min_value) * height)::numeric, 1);
+          max_range := 'M' || ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.max - min_max.min_value) * height)::numeric, 1);
+          min_range := ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.min - min_max.min_value) * height)::numeric, 1) || 'Z';
+          first := true;
+          CONTINUE;
+        END IF;
+        path := path || ' ' || ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.avg - min_max.min_value) * height)::numeric, 1);
+        max_range := max_range || ' ' || ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.max - min_max.min_value) * height)::numeric, 1);
+        min_range := ROUND((point_value.index * width)::numeric, 1) || ' ' || ROUND((CANVAS_HEIGHT - (point_value.min - min_max.min_value) * height)::numeric, 1) || ' ' || min_range;
+      END LOOP;
+      paths := paths || jsonb_build_array(jsonb_build_object('key', min_max.key, 'source', min_max.source, 'path', path, 'range', max_range || ' ' || min_range, 'axis', axis));
+    END;
+    index := index + 1;
+  END LOOP;
+  result := result || jsonb_build_object('paths', paths);
+  update test_sessions set graph_data = result where id = p_session_id;
 END;
 $function$
 ;

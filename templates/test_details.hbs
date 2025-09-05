@@ -1,8 +1,6 @@
 <div class="test-title">
   <h1>{{title}}</h1>
-  <a class="raw-data" href="/test/{{slug}}/data" download="{{slug}}_data.csv">
-    Download Raw Data
-  </a>
+  <a class="raw-data" href="/test/{{slug}}/data" download="{{slug}}_data.csv">Download Raw Data</a>
 </div>
 
 <table>
@@ -30,39 +28,52 @@
   </tbody>
 </table>
 
-<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -40 2030 1140" fill="none">
-  {{#each graph_states}}
-    <rect x="{{from_ts}}" y="0" width="{{to_ts}}" height="1080" fill="{{color}}"></rect>
-    <text x="{{text_x}}" y="540" class="x">{{name}}</text>
-  {{/each}}
-  <line x1="0" y1="0" x2="1920" y2="0" />
-  <line x1="0" y1="216" x2="1920" y2="216"/>
-  <line x1="0" y1="432" x2="1920" y2="432"/>
-  <line x1="0" y1="648" x2="1920" y2="648"/>
-  <line x1="0" y1="864" x2="1920" y2="864"/>
-  {{#each lines}}
-    <line x1="{{x}}" y1="0" x2="{{x}}" y2="1080"/>
-  {{/each}}
+<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -40 2030 1150" fill="none">
+  {{#with graph}}
+    {{#each states}}
+      <rect x="{{from_ts}}" y="0" width="{{to_ts}}" height="1080" class="{{name}}"></rect>
+    {{/each}}
+
+    {{#each axis}}
+      <text x="{{x}}" y="1105" class="x">{{value}}</text>
+      <line x1="{{x}}" y1="0" x2="{{x}}" y2="1080"/>
+    {{/each}}
+
+    {{#each paths}}
+      {{#if @first}}
+        {{#each axis}}
+          {{#unless @first}}
+            {{#unless @last}}
+              <line x1="0" y1="{{y}}" x2="1920" y2="{{y}}"/>
+            {{/unless}}
+          {{/unless}}
+        {{/each}}
+      {{/if}}
+
+      <path class="{{key}} range" d="{{range}}"/>
+      <path class="{{key}}" d="{{path}}"/>
+
+      {{#each axis}}
+        <text x="{{x}}" y="{{y}}" class="y {{../key}}">{{value}}</text>
+      {{/each}}
+    {{/each}}
+    <text x="1925" y="1085">sek.</text>
+    {{#each states}}
+      <text x="{{text_x}}" y="540" class="x">{{name}}</text>
+    {{/each}}
+  {{/with}}
   <line x1="0" y1="1080" x2="1920" y2="1080" class="axis"/>
   <line x1="0" y1="0" x2="0" y2="1080" class="axis"/>
-  {{#each axis}}
-    <text x="{{x}}" y="{{y}}" class="x">{{value}}</text>
-  {{/each}}
-  {{#each graphs}}
-    <path d="{{path}}" stroke-width="5" stroke="{{color}}"/>
-    {{#each axis}}
-      <text x="{{x}}" y="{{y}}" class="y" stroke="{{../color}}">{{value}}</text>
-    {{/each}}
-    <text x="{{index}}" y="-20" class="y" stroke="{{color}}">{{enhed}}</text>
-  {{/each}}
-  <text x="1925" y="1085">sek.</text>
+  <text x="0" y="1105" class="x">0</text>
 </svg>
 
-<div class="graph-info mb-1">
-  {{#each graphs}}
-    <div class="graph-info gap-0.5">
-      <div class="square" style="background-color: {{color}};"></div>
-      <span>{{key}} ({{source}})</span>
-    </div>
-  {{/each}}
-</div>
+{{#with graph}}
+  <div class="graph-info mb-1">
+    {{#each paths}}
+      <div class="graph-info gap-0.5">
+        <div class="square {{key}}"></div>
+        <span>{{key}} ({{source}})</span>
+      </div>
+    {{/each}}
+  </div>
+{{/with}}
