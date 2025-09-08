@@ -28,8 +28,11 @@
   </tbody>
 </table>
 
-<svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -40 2030 1150" fill="none">
-  {{#with graph}}
+{{#with graph}}
+  <svg xmlns="http://www.w3.org/2000/svg" class="graph" viewBox="-70 -40 2030 1150" fill="none">
+    <line x1="0" y1="1080" x2="1920" y2="1080" class="axis"/>
+    <line x1="0" y1="0" x2="0" y2="1080" class="axis"/>
+    <text x="0" y="1105" class="x">0</text>
     {{#each states}}
       <rect x="{{from_ts}}" y="0" width="{{to_ts}}" height="1080" class="{{name}}"></rect>
     {{/each}}
@@ -61,11 +64,8 @@
     {{#each states}}
       <text x="{{text_x}}" y="540" class="x">{{name}}</text>
     {{/each}}
-  {{/with}}
-  <line x1="0" y1="1080" x2="1920" y2="1080" class="axis"/>
-  <line x1="0" y1="0" x2="0" y2="1080" class="axis"/>
-  <text x="0" y="1105" class="x">0</text>
-</svg>
+  </svg>
+{{/with}}
 
 {{#with graph}}
   <div class="graph-info mb-1">

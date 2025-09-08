@@ -12,34 +12,16 @@ CREATE TABLE IF NOT EXISTS public.device_config (
 	CONSTRAINT device_config_slug_key UNIQUE (slug)
 );
 
-CREATE TABLE public.test_measurement_config (
-	id serial4 NOT NULL,
-	active bool DEFAULT true NULL,
-	created_at timestamp DEFAULT now() NULL,
-	CONSTRAINT test_measurement_config_pkey PRIMARY KEY (id)
-);
-
--- Table Triggers
-
-create trigger trg_single_active_config after
-insert
-    or
-update
-    on
-    public.test_measurement_config for each row execute function ensure_single_active_measurement_config();
-
 CREATE TABLE IF NOT EXISTS public.test_sessions (
 	id serial4 NOT NULL,
 	"name" text NOT NULL,
 	start_time timestamp NOT NULL,
 	end_time timestamp NULL,
-	config_id int4 NULL,
 	summary jsonb NULL,
   graph_data jsonb NULL,
 	slug text NULL,
 	CONSTRAINT test_sessions_pkey PRIMARY KEY (id),
-	CONSTRAINT test_sessions_slug_key UNIQUE (slug),
-	CONSTRAINT test_sessions_config_id_fkey FOREIGN KEY (config_id) REFERENCES public.test_measurement_config(id)
+	CONSTRAINT test_sessions_slug_key UNIQUE (slug)
 );
 
 -- Table Triggers
@@ -221,17 +203,6 @@ END;
 $function$
 ;
 
-CREATE TABLE IF NOT EXISTS public.test_measurement_entry (
-	id serial4 NOT NULL,
-	config_id int4 NOT NULL,
-	alias text NOT NULL,
-	"source" text NOT NULL,
-	"key" text NOT NULL,
-	CONSTRAINT test_measurement_entry_config_id_alias_key UNIQUE (config_id, alias),
-	CONSTRAINT test_measurement_entry_pkey PRIMARY KEY (id),
-	CONSTRAINT test_measurement_entry_config_id_fkey FOREIGN KEY (config_id) REFERENCES public.test_measurement_config(id) ON DELETE CASCADE
-);
-
 CREATE TABLE IF NOT EXISTS public.test_states (
 	id serial4 NOT NULL,
 	session_id int4 NULL,
@@ -271,21 +242,6 @@ AS SELECT slug,
     summary ->> 'joules'::text AS joules,
     summary ->> 'temperature'::text AS temperature
    FROM test_sessions ts;
-
-CREATE OR REPLACE FUNCTION public.ensure_single_active_measurement_config()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  IF NEW.active THEN
-    UPDATE test_measurement_config
-    SET active = false
-    WHERE id <> NEW.id AND active = true;
-  END IF;
-  RETURN NEW;
-END;
-$function$
-;
 
 CREATE OR REPLACE FUNCTION public.ensure_slug_unique()
  RETURNS trigger
@@ -412,9 +368,9 @@ CREATE OR REPLACE FUNCTION public.trg_refresh_summary_from_test_sessions()
  LANGUAGE plpgsql
 AS $function$
 BEGIN
-  IF NEW.end_time IS DISTINCT FROM OLD.end_time
-     OR NEW.config_id IS DISTINCT FROM OLD.config_id THEN
+  IF NEW.end_time IS DISTINCT FROM OLD.end_time THEN
     PERFORM update_test_summary(NEW.id);
+    PERFORM generate_graph(NEW.id);
   END IF;
   RETURN NEW;
 END;
@@ -494,38 +450,24 @@ CREATE OR REPLACE FUNCTION public.update_test_summary(p_session_id integer)
  LANGUAGE plpgsql
 AS $function$
 DECLARE
-  config int;
-  entry record;
   val numeric;
   json_data jsonb := '{}'::jsonb;
 BEGIN
-  SELECT config_id INTO config FROM test_sessions WHERE id = p_session_id;
+  SELECT CEIL(SUM(value))::int INTO val
+  FROM measurements
+  WHERE session_id = p_session_id AND key = 'joules';
 
-  FOR entry IN
-    SELECT alias, key, source FROM test_measurement_entry WHERE config_id = config
-  LOOP
-    IF entry.alias = 'joules' THEN
-      SELECT CEIL(SUM(value))::int INTO val
-      FROM measurements
-      WHERE session_id = p_session_id AND key = entry.key AND source = entry.source;
+  IF val IS NOT NULL THEN
+    json_data := json_data || jsonb_build_object('joules', val);
+  END IF;
 
-      IF val IS NOT NULL THEN
-        json_data := json_data || jsonb_build_object(entry.alias, val);
-      END IF;
+  SELECT ROUND(AVG(value)::numeric, 1) INTO val
+  FROM measurements
+  WHERE session_id = p_session_id AND key = 'temperatureC';
 
-    ELSIF entry.alias = 'temperature' THEN
-      SELECT ROUND(AVG(value)::numeric, 1) INTO val
-      FROM measurements
-      WHERE session_id = p_session_id AND key = entry.key AND source = entry.source;
-
-      IF val IS NOT NULL THEN
-        json_data := json_data || jsonb_build_object(entry.alias, val);
-      END IF;
-
-    ELSE
-      CONTINUE;
-    END IF;
-  END LOOP;
+  IF val IS NOT NULL THEN
+    json_data := json_data || jsonb_build_object('temperatureC', val);
+  END IF;
 
   UPDATE test_sessions
   SET summary = json_data
@@ -533,4 +475,3 @@ BEGIN
 END;
 $function$
 ;
-
