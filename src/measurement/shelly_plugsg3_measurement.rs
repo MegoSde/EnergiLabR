@@ -1,9 +1,9 @@
 // src/measurement/shelly_plugsg3_measurement.rs
-use std::collections::HashMap;
+use crate::measurement::measurement_api::{DeviceWebSupport, MeasurementDevice};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde_json::Value;
-use crate::measurement::measurement_api::{MeasurementDevice, DeviceWebSupport};
+use std::{collections::HashMap, time::Duration};
 
 pub struct ShellyPlugSG3Measurement {
     id: String,
@@ -15,7 +15,10 @@ impl ShellyPlugSG3Measurement {
     pub fn new(id: &str, ip: &str) -> Self {
         Self {
             id: id.to_string(),
-            client: Client::new(),
+            client: Client::builder()
+                .timeout(Duration::from_secs(1))
+                .build()
+                .expect("Failed to build reqwest client with timeout"),
             endpoint: format!("http://{}/rpc/Switch.GetStatus?id=0", ip),
         }
     }
@@ -39,33 +42,35 @@ impl MeasurementDevice for ShellyPlugSG3Measurement {
         let mut result = HashMap::new();
 
         match self.client.get(&self.endpoint).send().await {
-            Ok(resp) => {
-                match resp.json::<Value>().await {
-                    Ok(json) => {
-                        if let Some(apower) = json["apower"].as_f64() {
-                            result.insert("apower".into(), apower);
-                            result.insert("joules".into(), apower * delta_time);
-                        }
-                        if let Some(current) = json["current"].as_f64() {
-                            result.insert("current".into(), current);
-                        }
-                        if let Some(voltage) = json["voltage"].as_f64() {
-                            result.insert("voltage".into(), voltage);
-                        }
-                        if let Some(freq) = json["freq"].as_f64() {
-                            result.insert("freq".into(), freq);
-                        }
-                        if let Some(temp) = json.get("temperature").and_then(|t| t["tC"].as_f64()) {
-                            result.insert("temperatureC".into(), temp);
-                        }
+            Ok(resp) => match resp.json::<Value>().await {
+                Ok(json) => {
+                    if let Some(apower) = json["apower"].as_f64() {
+                        result.insert("apower".into(), apower);
+                        result.insert("joules".into(), apower * delta_time);
                     }
-                    Err(e) => {
-                        eprintln!("[ShellyPlugSG3] Fejl ved parsing af JSON: {}", e);
+                    if let Some(current) = json["current"].as_f64() {
+                        result.insert("current".into(), current);
+                    }
+                    if let Some(voltage) = json["voltage"].as_f64() {
+                        result.insert("voltage".into(), voltage);
+                    }
+                    if let Some(freq) = json["freq"].as_f64() {
+                        result.insert("freq".into(), freq);
+                    }
+                    if let Some(temp) = json.get("temperature").and_then(|t| t["tC"].as_f64()) {
+                        result.insert("temperatureC".into(), temp);
                     }
                 }
-            }
+                Err(e) => {
+                    eprintln!("[ShellyPlugSG3] Fejl ved parsing af JSON: {}", e);
+                }
+            },
             Err(e) => {
-                eprintln!("[ShellyPlugSG3] HTTP-request fejlede: {}", e);
+                if e.is_timeout() {
+                    eprintln!("[ShellyPlugSG3] Request timed out: {}", e);
+                } else {
+                    eprintln!("[ShellyPlugSG3] HTTP-request fejlede: {}", e);
+                }
             }
         }
 
@@ -84,4 +89,3 @@ impl DeviceWebSupport for ShellyPlugSG3WebSupport {
         ("edit_shelly_plugsg3", Value::Object(context))
     }
 }
-
