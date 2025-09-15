@@ -1,29 +1,33 @@
+use axum::http::{HeaderValue, header::CACHE_CONTROL};
 use axum::{
     Router,
-    routing::{get, post},
     extract::State,
     response::{Html, IntoResponse},
+    routing::{get, post},
 };
-use std::sync::Arc;
+use handlebars::Handlebars;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, oneshot};
-use tower_http::{services::ServeDir, compression::CompressionLayer, set_header::SetResponseHeaderLayer};
 use tower::ServiceBuilder;
-use axum::http::{HeaderValue, header::CACHE_CONTROL};
-use handlebars::Handlebars;
-use serde::{Serialize, Deserialize};
-use sqlx::PgPool;
+use tower_http::{
+    compression::CompressionLayer, services::ServeDir, set_header::SetResponseHeaderLayer,
+};
 
 mod setup;
-use setup::{setup_page, handle_new_device, setup_detail_page, update_device};
+use setup::{handle_new_device, setup_detail_page, setup_page, update_device};
 mod state;
 mod tests;
 pub use state::StateAction;
 
 mod live;
 use live::ws_handler;
+
+use crate::web::setup::{check_connection, setup_server_detail_page, update_server};
 
 #[derive(Debug)]
 pub enum StreamCommand {
@@ -106,12 +110,18 @@ pub async fn run_server(
         .route("/setup/new", post(handle_new_device))
         .route("/setup/{slug}", get(setup_detail_page))
         .route("/setup/{slug}", post(update_device))
+        .route("/setup/server/{slug}", get(setup_server_detail_page))
+        .route("/setup/server/{slug}", post(update_server))
+        .route("/setup/server/{slug}/check", get(check_connection))
         .merge(state::router(state.clone().into()))
         .merge(tests::router(state.clone().into()))
-        .route("/ws", get({
-            let clients_for_ws = clients.clone();
-            move |ws| ws_handler(ws, clients_for_ws)
-        }))
+        .route(
+            "/ws",
+            get({
+                let clients_for_ws = clients.clone();
+                move |ws| ws_handler(ws, clients_for_ws)
+            }),
+        )
         .fallback_service(static_service)
         .layer(CompressionLayer::new())
         .with_state(state);
@@ -125,16 +135,39 @@ pub async fn run_server(
 
 fn setup_handlebars() -> Arc<Handlebars<'static>> {
     let mut handlebars = Handlebars::new();
-    handlebars.register_template_file("_inline_style", "./templates/_inline_style.hbs").unwrap();
-    handlebars.register_template_file("layout", "./templates/layout.hbs").unwrap();
-    handlebars.register_template_file("index", "./templates/index.hbs").unwrap();
-    handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
-    handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
-    handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
-    handlebars.register_template_file("tests", "./templates/tests.hbs").unwrap();
-    handlebars.register_template_file("test_details", "./templates/test_details.hbs").unwrap();
-    handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
-    handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
+    handlebars
+        .register_template_file("_inline_style", "./templates/_inline_style.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("layout", "./templates/layout.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("index", "./templates/index.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("live", "./templates/live.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("setup", "./templates/setup.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("state", "./templates/state.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("tests", "./templates/tests.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("test_details", "./templates/test_details.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs")
+        .unwrap();
+    handlebars
+        .register_template_file("edit_server", "./templates/edit_server.hbs")
+        .unwrap();
     Arc::new(handlebars)
 }
 

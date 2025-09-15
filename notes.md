@@ -2,4 +2,4 @@
 
 ## Graf
 
-- Komprimering Med Run-Length Encoding
+- Generering og cacheing af graf ved afslutning af test

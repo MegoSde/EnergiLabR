@@ -12,6 +12,16 @@ CREATE TABLE IF NOT EXISTS public.device_config (
 	CONSTRAINT device_config_slug_key UNIQUE (slug)
 );
 
+CREATE TABLE IF NOT EXISTS public.server_config (
+  id serial PRIMARY KEY,
+  name text NOT NULL UNIQUE,
+  slug text NOT NULL UNIQUE,
+  ip text NULL,
+  port integer NOT NULL DEFAULT 22,
+  username text NULL,
+  password text NULL
+);
+
 CREATE TABLE IF NOT EXISTS public.test_sessions (
 	id serial4 NOT NULL,
 	"name" text NOT NULL,

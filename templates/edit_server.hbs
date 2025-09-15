@@ -1,0 +1,23 @@
+<section>
+    <a href="/setup" class="back-button">← Tilbage</a>
+
+    <form method="post" class="device-form">
+        <label for="name">Navn:</label>
+        <input type="text" id="name" name="name" value="{{name}}" required>
+
+        <label for="ip">IP-adresse:</label>
+        <input type="text" id="ip" name="ip" value="{{ip}}" required>
+
+        <label for="port">Port:</label>
+        <input type="number" id="port" name="port" value="{{port}}" required>
+
+        <label for="username">Username:</label>
+        <input type="text" id="username" name="username" value="{{username}}" required>
+
+        <label for="password">Password:</label>
+        <input type="password" id="password" name="password" value="{{password}}" required>
+
+        <button type="submit" class="cta-button">Gem ændringer</button>
+    </form>
+    <a href="/setup/server/{{slug}}/check" class="tjek">Tjek Forbindelse</a>
+</section>

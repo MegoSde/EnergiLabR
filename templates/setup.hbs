@@ -7,6 +7,9 @@
         {{#each devices}}
             <tr><td>{{name}}</td><td>{{device_type}}</td><td>{{ip}}<td><a href="/setup/{{slug}}">[ Redigér ]</a></td>
         {{/each}}
+        {{#each servers}}
+            <tr><td>{{name}}</td><td>Server</td><td>{{ip}}<td><a href="/setup/server/{{slug}}">[ Redigér ]</a></td>
+        {{/each}}
         </tbody>
     </table>
 </section>
@@ -20,6 +23,7 @@
             {{#each device_types}}
             <option value="{{this}}">{{this}}</option>
             {{/each}}
+            <option value="server">Server</option>
         </select>
         <button type="submit">Tilføj</button>
     </form>
