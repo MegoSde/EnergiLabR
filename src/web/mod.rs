@@ -5,7 +5,7 @@ use axum::{
     response::{Html, IntoResponse},
     routing::{get, post},
 };
-use handlebars::Handlebars;
+use handlebars::{handlebars_helper, Handlebars};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -137,6 +137,10 @@ pub async fn run_server(
 
 fn setup_handlebars() -> Arc<Handlebars<'static>> {
     let mut handlebars = Handlebars::new();
+
+    handlebars_helper!(lowercase: |s: str| s.to_lowercase());
+    handlebars.register_helper("lowercase", Box::new(lowercase));
+
     handlebars.register_template_file("_inline_style", "./templates/_inline_style.hbs").unwrap();
     handlebars.register_template_file("layout", "./templates/layout.hbs").unwrap();
     handlebars.register_template_file("index", "./templates/index.hbs").unwrap();
@@ -149,6 +153,7 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     handlebars.register_template_file("edit_server", "./templates/edit_server.hbs").unwrap();
     handlebars.register_template_file("opgaver", "./templates/opgaver.hbs").unwrap();
+    handlebars.register_template_file("edit_opgave", "./templates/edit_opgave.hbs").unwrap();
     Arc::new(handlebars)
 }
 

@@ -2,17 +2,15 @@
 use super::{AppState, NewDeviceForm, StreamCommand};
 use crate::db::DeviceConfig;
 use crate::measurement::{get_handler_for, get_registered_device_types};
+use crate::ssh::{ConnectError, connect};
 use axum::{
     extract::{Form, Path, State},
     http::StatusCode,
     response::{Html, IntoResponse, Redirect},
 };
-use russh::keys::*;
-use russh::*;
 use serde_json::json;
 use slug::slugify;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 pub async fn setup_page(State(state): State<AppState>) -> impl IntoResponse {
     let hb = &state.hb;
@@ -366,32 +364,22 @@ pub async fn check_connection(
 
     match row {
         Ok(Some(row)) => {
-            let sh = Client {};
+            let username = row.username.unwrap_or_else(|| "root".to_string());
+            let password = row.password.unwrap_or_default();
+            let ip = row.ip.unwrap_or_default();
+            let port = row.port as u16;
 
-            let config = client::Config::default();
-            let config = Arc::new(config);
-
-            let mut session =
-                match client::connect(config, (row.ip.unwrap_or_default(), row.port as u16), sh)
-                    .await
-                {
-                    Ok(session) => session,
-                    Err(e) => return format!("Forbindelsen fejlede: {}", e).into_response(),
-                };
-
-            match session
-                .authenticate_password(
-                    row.username.unwrap_or("root".to_string()),
-                    row.password.unwrap_or_default(),
-                )
-                .await
-            {
-                Ok(s) => {
-                    if !s.success() {
-                        return format!("Forkert username eller password").into_response();
-                    }
+            match connect(username, password, ip, port).await {
+                Ok(session) => session,
+                Err(ConnectError::InvalidCredentials) => {
+                    return format!("Forkert username eller password").into_response();
                 }
-                Err(e) => return format!("Auth fejlede: {}", e).into_response(),
+                Err(ConnectError::ConnectionFailed(e)) => {
+                    return format!("Forbindelsen fejlede: {}", e).into_response();
+                }
+                Err(ConnectError::AuthFailed(e)) => {
+                    return format!("Auth fejlede: {}", e).into_response();
+                }
             };
 
             Html("Forbindelse")
@@ -403,18 +391,5 @@ pub async fn check_connection(
         )
             .into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("DB-fejl: {}", e)).into_response(),
-    }
-}
-
-struct Client {}
-
-impl client::Handler for Client {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        _server_public_key: &ssh_key::PublicKey,
-    ) -> Result<bool, Self::Error> {
-        Ok(true)
     }
 }

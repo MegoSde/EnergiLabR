@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS public.server_config (
   password text NULL
 );
 
+CREATE TABLE IF NOT EXISTS public.opgaver (
+  id serial PRIMARY KEY,
+  name text NOT NULL UNIQUE,
+  slug text NOT NULL UNIQUE,
+  data jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS public.test_sessions (
 	id serial4 NOT NULL,
 	"name" text NOT NULL,

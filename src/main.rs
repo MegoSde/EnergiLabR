@@ -1,6 +1,7 @@
 mod measurement;
 mod web;
 mod db;
+mod ssh;
 
 use std::sync::Arc;
 use std::collections::HashMap;

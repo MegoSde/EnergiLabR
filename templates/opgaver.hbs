@@ -1,103 +1,24 @@
-<main style="overflow-x: hidden;">
-  <div class="editor" id="editor">
+<h1>Opgaver</h1>
 
-  </div>
-</main>
-
-<script>
-  let blocks = [{type: 1}, {type: 2}, {type: 3}]
-
-  const editor = document.getElementById("editor")
-  const offset = editor.getBoundingClientRect().top + editor.scrollTop + 50
-  const width = 640
-  let current
-  let currentIndex
-  let ghost
-
-  function ShowList() {
-    editor.innerHTML = ""
-    ghost = CreateBlock()
-    let index = 1
-    for (const block of blocks) {
-      CreateBlock(block, index)
-      index += 2;
-    }
-  }
-
-  function CreateBlock(block, index) {
-    const div = document.createElement("div")
-    editor.appendChild(div)
-
-    if (!block) {
-        div.className = "block ghost"
-        return div
-    }
-
-    div.style.order = index
-
-    const p = document.createElement("p")
-    switch (block.type) {
-      case 1:
-        p.innerText = "Switch State"
-        div.className = "block switch"
-        break;
-      case 2:
-        p.innerText = "Wait"
-        div.className = "block wait"
-        break;
-      case 3:
-        p.innerText = "Execute"
-        div.className = "block execute"
-        break;
-    }
-
-    div.appendChild(p)
-
-    const input = document.createElement("input")
-    input.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-    })
-    div.appendChild(input)
-
-    div.addEventListener("pointerdown", (e) => {
-      currentIndex = Math.floor((e.pageY - (editor.getBoundingClientRect().top + editor.scrollTop + 32)) / 116)
-      current = div
-      div.style.position = "absolute"
-      div.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
-      targetIndex = Math.max(Math.min(Math.round((e.pageY - (editor.getBoundingClientRect().top + editor.scrollTop + 32)) / 114), blocks.length), 0)
-      if (targetIndex >= currentIndex) targetIndex += 1;
-      ghost.style.order = targetIndex * 2
-      ghost.style.display = "block"
-    })
-    return div
-  }
-
-  document.addEventListener("pointermove", (e) => {
-    if (!current) return  
-    if (e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right) {
-      current.style.transform = `translate(${(e.pageX - editor.getBoundingClientRect().left - 352) / width * 100}%, ${Math.max(e.pageY - offset, 0)}%)`
-      ghost.style.display = "none"
-      return
-    }
-    current.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
-    targetIndex = Math.max(Math.min(Math.round((e.pageY - (editor.getBoundingClientRect().top + editor.scrollTop + 32)) / 114), blocks.length-1), 0)
-    if (currentIndex && targetIndex >= currentIndex) targetIndex += 1;
-    ghost.style.order = targetIndex * 2
-    ghost.style.display = "block"
-  })
-
-  document.addEventListener("pointerup", (e) => {
-    if (!current) return
-    current = null
-    currentIndex = null
-    const block = blocks.splice(currentIndex, 1)[0]
-    if (!(e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right)) {
-      targetIndex = Math.max(Math.min(Math.round((e.pageY - (editor.getBoundingClientRect().top + editor.scrollTop + 32)) / 114), blocks.length), 0)
-      blocks.splice(targetIndex, 0, block)
-    }
-    ShowList()
-  })
-
-  ShowList()
-
-</script>
+<table class="tests">
+  <thead>
+    <tr>
+      <th>Navn</th>
+      <th>Ændre</th>
+      <th>Udfør test</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{#each opgaver}}
+      <tr>
+        <td>{{this.name}}</td>
+        <td>
+          <a href="/opgave/{{this.slug}}" class="button is-small is-link">Redigér</a>
+        </td>
+        <td>
+          <a href="/opgave/{{this.slug}}/run" class="button is-small is-link">Udfør</a>
+        </td>
+      </tr>
+    {{/each}}
+  </tbody>
+</table>
