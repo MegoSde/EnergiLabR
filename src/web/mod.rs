@@ -37,6 +37,7 @@ pub enum StreamCommand {
         action: StateAction,
         name: Option<String>,
         respond_to: oneshot::Sender<Result<(), String>>,
+        initial_state_name: Option<String>,
     },
 }
 

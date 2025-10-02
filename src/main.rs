@@ -53,7 +53,7 @@ async fn main() {
 
     task::spawn(async move {
         let mut ticker = interval(Duration::from_secs(1));
-        let mut devices: Vec<Box<dyn MeasurementDevice>> =
+        let mut devices: Vec<Box<dyn MeasurementDevice>> = 
             load_devices_from_db(&pool_clone).await;
 
         loop {
@@ -72,6 +72,7 @@ async fn main() {
                         action,
                         name,
                         respond_to,
+                        initial_state_name,
                     } => {
                         println!(
                             "[stream] Opdatering anmodet: {:?} {:?} @ {:?}",
@@ -85,10 +86,11 @@ async fn main() {
                         };
 
                         let result = sqlx::query_scalar!(
-                            "SELECT update_test_state($1, $2, $3)",
+                            "SELECT update_test_state($1, $2, $3, $4)",
                             action_str,
                             name,
-                            timestamp
+                            timestamp,
+                            initial_state_name
                         )
                         .fetch_one(&pool_clone)
                         .await;

@@ -176,46 +176,63 @@ async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> im
         }
     };
 
-    task::spawn(async move {
-        let (tx, rx) = oneshot::channel();
-        let cmd = StreamCommand::UpdateState {
+    let first_item = items.first().unwrap();
+    let (tx, rx) = oneshot::channel();
+    let cmd = match first_item.kind == 1 {
+        true => StreamCommand::UpdateState {
             action: StateAction::StartTest,
-            name: Some(Local::now().to_string()),
+            name: Some(format!(
+                "{}: {}",
+                opgave.name,
+                Local::now().format("%d-%m-%Y %H:%M").to_string(),
+            )),
             respond_to: tx,
-        };
+            initial_state_name: Some(first_item.data.clone()),
+        },
+        _ => StreamCommand::UpdateState {
+            action: StateAction::StartTest,
+            name: Some(format!(
+                "{}: {}",
+                opgave.name,
+                Local::now().format("%d-%m-%Y %H:%M").to_string(),
+            )),
+            respond_to: tx,
+            initial_state_name: None,
+        },
+    };
 
-        match state.stream_tx.send(cmd) {
-            Err(_) => {
-                println!("Kunne ikke sende kommando");
-                return;
+    match state.stream_tx.send(cmd) {
+        Err(_) => {
+            return format!("Kunne ikke sende kommando").into_response();
+        }
+        Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
+            Ok(Ok(Ok(()))) => {
+                println!("Ændring gennemført");
             }
-            Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
-                Ok(Ok(Ok(()))) => {
-                    println!("Ændring gennemført");
-                }
-                Ok(Ok(Err(e))) => {
-                    println!("Fejl: {}", e);
-                    return;
-                }
-                Ok(Err(_recv_err)) => {
-                    println!("Fejl: Kanal modtagelse fejlede");
-                    return;
-                }
-                Err(_timeout) => {
-                    println!("Timeout: Intet svar fra måletråd");
-                    return;
-                }
-            },
-        };
+            Ok(Ok(Err(e))) => {
+                return format!("Fejl: {}", e).into_response();
+            }
+            Ok(Err(_recv_err)) => {
+                return format!("Fejl: Kanal modtagelse fejlede").into_response();
+            }
+            Err(_timeout) => {
+                return format!("Timeout: Intet svar fra måletråd").into_response();
+            }
+        },
+    };
 
-        for item in items {
+    let start_index = if first_item.kind == 1 { 1 } else { 0 };
+
+    task::spawn(async move {
+        for item in &items[start_index..] {
             match item.kind {
                 1 => {
                     let (tx, rx) = oneshot::channel();
                     let cmd = StreamCommand::UpdateState {
                         action: StateAction::ChangeState,
-                        name: Some(item.data),
+                        name: Some(item.data.clone()),
                         respond_to: tx,
+                        initial_state_name: None,
                     };
 
                     match state.stream_tx.send(cmd) {
@@ -252,7 +269,7 @@ async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> im
                         }
                     };
 
-                    if let Err(e) = channel.exec(true, item.data).await {
+                    if let Err(e) = channel.exec(true, item.data.clone()).await {
                         println!("Fejl under exec: {}", e);
                         return;
                     }
@@ -287,6 +304,7 @@ async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> im
             action: StateAction::StopTest,
             name: Some(Local::now().to_string()),
             respond_to: tx,
+            initial_state_name: None,
         };
 
         match state.stream_tx.send(cmd) {

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS public.opgaver (
   id serial PRIMARY KEY,
   name text NOT NULL UNIQUE,
   slug text NOT NULL UNIQUE,
-  data jsonb DEFAULT '[]'::jsonb NOT NULL
+  data jsonb DEFAULT '[{"data": "Idle", "type": 1}, {"data": "5", "type": 2}, {"data": "Warmup", "type": 1}, {"data": "5", "type": 2}, {"data": "Work", "type": 1}, {"data": "5", "type": 2}, {"data": "Cooldown", "type": 1}, {"data": "5", "type": 2}]'::jsonb NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS public.test_sessions (
@@ -394,7 +394,7 @@ END;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.update_test_state(action text, name text, ts timestamp without time zone)
+CREATE OR REPLACE FUNCTION public.update_test_state(action text, name text, ts timestamp without time zone, initial_state_name text DEFAULT NULL)
  RETURNS text
  LANGUAGE plpgsql
 AS $function$
@@ -424,7 +424,7 @@ BEGIN
 
         -- Indsæt initial state "idle"
         INSERT INTO test_states(session_id, name, start_time)
-        VALUES (current_test_id, 'Idle', ts);
+        VALUES (current_test_id, COALESCE(initial_state_name, 'Idle'), ts);
 
         RETURN 'OK';
 
