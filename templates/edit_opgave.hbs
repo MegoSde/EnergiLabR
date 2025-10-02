@@ -73,6 +73,25 @@
     })
     div.appendChild(input)
 
+    if (block.type == 3) {
+      const input = document.createElement("input")
+      input.type = "number"
+      input.defaultValue = block?.times ?? ""
+
+      input.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+      })
+
+      input.addEventListener("change", (e) => {
+        if (e.target.value == "") {
+          delete blocks[index].times
+          return
+        }
+        blocks[index].times = e.target.value
+      })
+      div.appendChild(input)
+    }
+
     switch (block.type) {
       case 1:
         p.innerText = "Switch State"

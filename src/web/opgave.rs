@@ -31,6 +31,7 @@ struct Block {
     data: String,
     #[serde(rename = "type")]
     kind: u8,
+    times: Option<String>,
 }
 
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
@@ -261,36 +262,44 @@ async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> im
                 }
                 2 => thread::sleep(Duration::from_secs(item.data.parse().unwrap())),
                 3 => {
-                    let mut channel = match session.channel_open_session().await {
-                        Ok(c) => c,
-                        Err(e) => {
-                            println!("Fejl under åbning af kanal: {}", e);
+                    for _ in 0..item
+                        .times
+                        .clone()
+                        .unwrap_or("1".to_string())
+                        .parse()
+                        .unwrap()
+                    {
+                        let mut channel = match session.channel_open_session().await {
+                            Ok(c) => c,
+                            Err(e) => {
+                                println!("Fejl under åbning af kanal: {}", e);
+                                return;
+                            }
+                        };
+
+                        if let Err(e) = channel.exec(true, item.data.clone()).await {
+                            println!("Fejl under exec: {}", e);
                             return;
                         }
-                    };
 
-                    if let Err(e) = channel.exec(true, item.data.clone()).await {
-                        println!("Fejl under exec: {}", e);
-                        return;
-                    }
-
-                    while let Some(msg) = channel.wait().await {
-                        match msg {
-                            russh::ChannelMsg::ExitStatus { exit_status } => {
-                                println!("Command exited with status: {}", exit_status);
-                            }
-                            russh::ChannelMsg::Eof => {
-                                println!("Remote command completed (EOF)");
-                                break;
-                            }
-                            russh::ChannelMsg::Data { ref data } => {
-                                println!("stdout: {}", String::from_utf8_lossy(data));
-                            }
-                            russh::ChannelMsg::ExtendedData { ref data, .. } => {
-                                println!("stderr: {}", String::from_utf8_lossy(data));
-                            }
-                            other => {
-                                println!("Other channel message: {:?}", other);
+                        while let Some(msg) = channel.wait().await {
+                            match msg {
+                                russh::ChannelMsg::ExitStatus { exit_status } => {
+                                    println!("Command exited with status: {}", exit_status);
+                                }
+                                russh::ChannelMsg::Eof => {
+                                    println!("Remote command completed (EOF)");
+                                    break;
+                                }
+                                russh::ChannelMsg::Data { ref data } => {
+                                    println!("stdout: {}", String::from_utf8_lossy(data));
+                                }
+                                russh::ChannelMsg::ExtendedData { ref data, .. } => {
+                                    println!("stderr: {}", String::from_utf8_lossy(data));
+                                }
+                                other => {
+                                    println!("Other channel message: {:?}", other);
+                                }
                             }
                         }
                     }
