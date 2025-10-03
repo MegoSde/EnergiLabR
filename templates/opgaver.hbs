@@ -16,9 +16,53 @@
           <a href="/opgave/{{this.slug}}" class="button is-small is-link">Redigér</a>
         </td>
         <td>
-          <a href="/opgave/{{this.slug}}/run" class="button is-small is-link">Udfør</a>
+          <button class="run-button" onclick="ToggleModel('{{this.slug}}')">Udfør</button>
         </td>
       </tr>
     {{/each}}
   </tbody>
 </table>
+
+<div id="model" class="model" style="display: none;" onclick="ToggleModel()">
+  <div class="model-content" onclick="event.stopPropagation()">
+    <h2>Vælg server til udførsel af opgave</h2>
+    <select name="server" id="server-select">
+      {{#each servers}}
+      <option value="{{this.slug}}">{{this.name}}</option>
+      {{/each}}
+    </select>
+    <button class="run-button" onclick="Run()">Udfør</button>
+  </div>
+</div>
+
+<script>
+  const model = document.getElementById("model")
+  let testSlug
+  let serverId = document.getElementById("server-select").value
+
+  document.getElementById("server-select").addEventListener("change", (e) => {
+    serverId = e.target.value
+  })
+
+  function ToggleModel(slug) {
+    model.style.display = model.style.display == "none" ? "flex" : "none"
+    testSlug = slug
+  }
+
+  function Run() {
+    if (!testSlug && !serverId) return
+    fetch(`/opgave/${testSlug}/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(serverId),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("Gem mislykkedes");
+        return res.text();
+      })
+      .then((msg) => alert(msg))
+      .catch((err) => alert("Fejl: " + err.message));
+  }
+</script>

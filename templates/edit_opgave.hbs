@@ -76,7 +76,8 @@
     if (block.type == 3) {
       const input = document.createElement("input")
       input.type = "number"
-      input.defaultValue = block?.times ?? ""
+      input.min = "1"
+      input.defaultValue = block?.times ?? "1"
 
       input.addEventListener("pointerdown", (e) => {
         e.stopPropagation();

@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::{Html, IntoResponse},
-    routing::get,
+    routing::{get, post},
 };
 use chrono::Local;
 use handlebars::Handlebars;
@@ -38,7 +38,7 @@ pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/opgaver", get(get_opgaver))
         .route("/opgave/{slug}", get(get_opgave).post(save_opgave))
-        .route("/opgave/{slug}/run", get(run))
+        .route("/opgave/{slug}/run", post(run))
         .with_state(state)
 }
 
@@ -58,10 +58,25 @@ async fn get_opgaver(State(state): State<Arc<AppState>>) -> impl IntoResponse {
             }
         };
 
+    let servers = sqlx::query!("select name, slug from server_config")
+        .fetch_all(&state.db)
+        .await
+        .expect("Kunne ikke hente servers");
+
+    let server_list: Vec<_> = servers
+        .iter()
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "slug": s.slug,
+            })
+        })
+        .collect();
+
     render_with_layout(
         &state.hb,
         "opgaver",
-        &json!({"opgaver": opgaver}),
+        &json!({"opgaver": opgaver, "servers": server_list}),
         "Opgaver",
     )
 }
@@ -117,7 +132,11 @@ async fn save_opgave(
     }
 }
 
-async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> impl IntoResponse {
+async fn run(
+    Path(slug): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Json(data): Json<String>,
+) -> impl IntoResponse {
     let opgave = match sqlx::query!("SELECT name, data FROM opgaver WHERE slug = $1", slug)
         .fetch_one(&state.db)
         .await
@@ -153,11 +172,13 @@ async fn run(Path(slug): Path<String>, State(state): State<Arc<AppState>>) -> im
         r#"
         SELECT ip, port, username, password
         FROM server_config
+        where slug = $1
         "#,
+        data
     )
     .fetch_one(&state.db)
     .await
-    .expect("Hello");
+    .expect("Fejl ved hentning af server");
 
     let username = row.username.unwrap_or_else(|| "root".to_string());
     let password = row.password.unwrap_or_default();
