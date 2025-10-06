@@ -23,6 +23,13 @@
   </tbody>
 </table>
 
+<h2>Opret ny opgave</h2>
+<form action="/opgaver/new" method="post">
+  <label for="name">Navn:</label>
+  <input type="text" name="name" id="name">
+  <button>Opret</button>
+</form>
+
 <div id="model" class="model" style="display: none;" onclick="ToggleModel()">
   <div class="model-content" onclick="event.stopPropagation()">
     <h2>Vælg server til udførsel af opgave</h2>

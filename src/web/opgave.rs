@@ -1,16 +1,17 @@
-use std::{sync::Arc, thread, time::Duration};
+use std::{collections::HashMap, sync::Arc, thread, time::Duration};
 
 use axum::{
-    Json, Router,
+    Form, Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Redirect},
     routing::{get, post},
 };
 use chrono::Local;
 use handlebars::Handlebars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use slug::slugify;
 use sqlx::Error;
 use tokio::{sync::oneshot, task};
 
@@ -37,6 +38,7 @@ struct Block {
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/opgaver", get(get_opgaver))
+        .route("/opgaver/new", post(create))
         .route("/opgave/{slug}", get(get_opgave).post(save_opgave))
         .route("/opgave/{slug}/run", post(run))
         .with_state(state)
@@ -79,6 +81,36 @@ async fn get_opgaver(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         &json!({"opgaver": opgaver, "servers": server_list}),
         "Opgaver",
     )
+}
+
+async fn create(
+    State(state): State<Arc<AppState>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let db = &state.db;
+    let name = form.get("name").cloned().unwrap_or_default();
+    let slug = slugify(&name);
+    match sqlx::query!(
+        r#"
+        INSERT INTO opgaver (name, slug)
+        VALUES ($1, $2)
+        "#,
+        name,
+        slug
+    )
+    .execute(db)
+    .await
+    {
+        Ok(_) => Redirect::to(&format!("/opgave/{}", slug)).into_response(),
+        Err(e) => {
+            eprintln!("Fejl ved oprettelse af opgave: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Kunne ikke oprette opgave",
+            )
+                .into_response()
+        }
+    }
 }
 
 async fn get_opgave(
@@ -238,7 +270,7 @@ async fn run(
                 return format!("Fejl: Kanal modtagelse fejlede").into_response();
             }
             Err(_timeout) => {
-                return format!("Timeout: Intet svar fra måletråd").into_response();
+                println!("Timeout: Intet svar fra måletråd")
             }
         },
     };
@@ -276,7 +308,6 @@ async fn run(
                             }
                             Err(_timeout) => {
                                 println!("Timeout: Intet svar fra måletråd");
-                                return;
                             }
                         },
                     };
