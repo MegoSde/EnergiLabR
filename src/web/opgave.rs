@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc, thread, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::{
     Form, Json, Router,
@@ -620,7 +620,13 @@ async fn run(
                     },
                 };
             }
-            2 => thread::sleep(Duration::from_secs(item.data.parse().unwrap())),
+            2 => {
+                if let Ok(secs) = item.data.parse::<u64>() {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                } else {
+                    println!("Ugyldigt sleep-tid: {}", item.data);
+                }
+            }
             3 => {
                 for _ in 0..item
                     .times

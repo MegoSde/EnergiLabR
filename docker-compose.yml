@@ -1,9 +1,9 @@
-version: '3'
+version: "3"
 
 services:
   db:
     image: docker.io/postgres:latest
-    container_name: energi-db-ver2
+    container_name: energi-db-ver22
     restart: always
     environment:
       POSTGRES_USER: energilab
@@ -14,3 +14,15 @@ services:
       - ./postgres/data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: energi-web-ver2
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://energilab:energilab123@db:5432/energidata
+    depends_on:
+      - db

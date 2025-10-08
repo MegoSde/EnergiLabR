@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE device_config\n        SET name = $1, ip = $2, slug = $3\n        WHERE slug = $4\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "939baa0059443bdc808b744a63e3f5bb26086654054340e15386d42392a49638"
+}

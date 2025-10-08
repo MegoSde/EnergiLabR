@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, name, device_type, ip, setup\n        FROM device_config\n        WHERE slug = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "device_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "ip",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "setup",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "5f96df61e74eaa865d0db69bf6b3deb7a6ffa5886d371dbd9c8e73eef6cb5f25"
+}

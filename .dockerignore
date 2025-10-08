@@ -1,0 +1,9 @@
+.git
+/target
+**/*.rs.bk
+**/*.rs~
+Cargo.lock.bk
+/wasm/target/
+/wasm/**/target/
+*.env
+/postgres/data/

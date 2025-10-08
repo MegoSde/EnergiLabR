@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO device_config (name, device_type, setup, slug, ip)\n        VALUES ($1, $2, '{}'::jsonb, $3, NULL)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "710cfe6237f9c932a286be6f82b3b2c6c6e21d9fc19306f92e0fda1427c45019"
+}

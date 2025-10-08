@@ -2,7 +2,6 @@
 /target
 **/*.rs.bk
 **/*.rs~
-Cargo.lock
 Cargo.lock.bk
 /wasm/target/
 /wasm/**/target/
