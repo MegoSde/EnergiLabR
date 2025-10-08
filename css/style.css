@@ -691,6 +691,9 @@ path {
   border: 2px solid;
   cursor: grab;
   text-align: center;
+  text-wrap: wrap;
+  width: 100px;
+  word-break: break-word;
 }
 
 .switch {
@@ -703,6 +706,13 @@ path {
 
 .execute {
   border-color: red;
+}
+
+.test {
+  display: flex;
+  border-color: steelblue;
+  justify-content: center;
+  align-items: center;
 }
 
 .save-button {

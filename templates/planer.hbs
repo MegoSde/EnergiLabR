@@ -1,0 +1,72 @@
+<h1>Planer</h1>
+
+<table class="tests">
+  <thead>
+    <tr>
+      <th>Navn</th>
+      <th>Ændre</th>
+      <th>Udfør plan</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{#each planer}}
+      <tr>
+        <td>{{this.name}}</td>
+        <td>
+          <a href="/plan/{{this.slug}}" class="button is-small is-link">Redigér</a>
+        </td>
+        <td>
+          <button class="run-button" onclick="ToggleModel('{{this.slug}}')">Udfør</button>
+        </td>
+      </tr>
+    {{/each}}
+  </tbody>
+</table>
+
+<h2>Opret ny plan</h2>
+<form action="/planer/new" method="post">
+  <label for="name">Navn:</label>
+  <input type="text" name="name" id="name">
+  <button>Opret</button>
+</form>
+
+<div id="model" class="model" style="display: none;" onclick="ToggleModel()">
+  <div class="model-content" onclick="event.stopPropagation()">
+    <h2>Vælg server til udførsel af plan</h2>
+    <select name="server" id="server-select">
+      {{#each servers}}
+      <option value="{{this.slug}}">{{this.name}}</option>
+      {{/each}}
+    </select>
+    <button class="run-button" onclick="Run()">Udfør</button>
+  </div>
+</div>
+
+<script>
+  const model = document.getElementById("model")
+  let planSlug
+  let serverId = document.getElementById("server-select").value
+
+  document.getElementById("server-select").addEventListener("change", (e) => {
+    serverId = e.target.value
+  })
+
+  function ToggleModel(slug) {
+    model.style.display = model.style.display == "none" ? "flex" : "none"
+    planSlug = slug
+  }
+
+  function Run() {
+    if (!planSlug && !serverId) return
+    fetch(`/plan/${planSlug}/run`, {
+      method: "POST",
+      body: serverId,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("Request Failed");
+        return res.text();
+      })
+      .then((msg) => alert(msg))
+      .catch((err) => alert("Fejl: " + err.message));
+  }
+</script>

@@ -1,0 +1,125 @@
+<div class="editor-wrapper">
+  <div class="blocks">
+    <button class="save-button" onclick="saveBlocks()">Save</button>
+    {{#each tests}}
+        <div data-slug="{{this.slug}}" class="select-block test">{{this.slug}}</div>
+    {{/each}}
+  </div>
+  <div class="editor" id="editor">
+
+  </div>
+</div>
+
+<script>
+  let blocks = {{{data}}}
+
+  const editor = document.getElementById("editor")
+  const offset = editor.getBoundingClientRect().top + 50
+  const width = 640
+  let currentBlockDiv
+  let currentIndex = null
+  let ghost
+  let blockData
+
+  for (const blockType of document.getElementsByClassName("select-block")) {
+    blockType.addEventListener("pointerdown", (e) => {
+      blockData = { slug: blockType.dataset.slug };
+
+      currentBlockDiv = CreateBlock(blockData, 0)
+      currentBlockDiv.style.position = "absolute"
+      currentBlockDiv.style.cursor = "grabbing"
+      currentBlockDiv.style.transform = `translate(${(e.pageX - editor.getBoundingClientRect().left - 352) / width * 100}%, ${Math.max(e.pageY - offset, 0)}%)`
+    })
+  }
+
+  function ShowList() {
+    editor.innerHTML = ""
+    ghost = CreateBlock()
+    let index = 0
+    for (const block of blocks) {
+      CreateBlock(block, index)
+      index++;
+    }
+  }
+
+  function CreateBlock(block, index) {
+    const div = document.createElement("div")
+    editor.appendChild(div)
+
+    if (!block) {
+        div.className = "block ghost"
+        return div
+    }
+
+    div.style.order = index * 2 + 1
+
+    const p = document.createElement("p")
+    div.appendChild(p)
+
+    p.innerText = block.slug
+    div.className = "block test"
+
+    div.addEventListener("pointerdown", (e) => {
+      currentIndex = Math.floor((e.pageY - (editor.getBoundingClientRect().top + window.scrollY + 32)) / 116)
+      blockData = blocks.splice(currentIndex, 1)[0]
+      let targetIndex = GetTargetIndex(e.pageY)
+      currentBlockDiv = div
+      if (targetIndex >= currentIndex) targetIndex++;
+      ghost.style.order = targetIndex * 2
+      ghost.style.display = "block"
+      div.style.position = "absolute"
+      div.style.cursor = "grabbing"
+      div.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
+      if (targetIndex >= currentIndex) targetIndex++;
+    })
+    return div
+  }
+
+  document.addEventListener("pointermove", (e) => {
+    if (!currentBlockDiv) return
+    if (e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right) {
+      currentBlockDiv.style.transform = `translate(${(e.pageX - editor.getBoundingClientRect().left - 352) / width * 100}%, ${Math.max(e.pageY - offset, 0)}%)`
+      ghost.style.display = "none"
+      return
+    }
+    currentBlockDiv.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
+    let targetIndex = GetTargetIndex(e.pageY)
+    if (currentIndex != null && targetIndex >= currentIndex) targetIndex++;
+    ghost.style.order = targetIndex * 2
+    ghost.style.display = "block"
+  })
+
+  document.addEventListener("pointerup", (e) => {
+    if (!currentBlockDiv) return
+    currentBlockDiv = null
+    currentIndex = null
+    if (!(e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right)) {
+      let targetIndex = GetTargetIndex(e.pageY)
+      blocks.splice(targetIndex, 0, blockData)
+    }
+    ShowList()
+  })
+
+  function GetTargetIndex(pageY) {
+    return Math.max(Math.min(Math.round((pageY - offset) / 116), blocks.length), 0)
+  }
+
+  ShowList()
+
+  function saveBlocks() {
+    fetch(`/plan/{{slug}}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(blocks),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("Gem mislykkedes");
+        return res.text();
+      })
+      .then((msg) => alert(msg))
+      .catch((err) => alert("Fejl: " + err.message));
+  }
+
+</script>

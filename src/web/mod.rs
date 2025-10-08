@@ -155,6 +155,8 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("edit_server", "./templates/edit_server.hbs").unwrap();
     handlebars.register_template_file("opgaver", "./templates/opgaver.hbs").unwrap();
     handlebars.register_template_file("edit_opgave", "./templates/edit_opgave.hbs").unwrap();
+    handlebars.register_template_file("planer", "./templates/planer.hbs").unwrap();
+    handlebars.register_template_file("edit_plan", "./templates/edit_plan.hbs").unwrap();
     Arc::new(handlebars)
 }
 

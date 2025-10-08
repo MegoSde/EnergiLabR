@@ -1,4 +1,4 @@
-<h1>Opgaver</h1>
+<h1>Tests</h1>
 
 <table class="tests">
   <thead>
@@ -23,7 +23,7 @@
   </tbody>
 </table>
 
-<h2>Opret ny opgave</h2>
+<h2>Opret ny test</h2>
 <form action="/opgaver/new" method="post">
   <label for="name">Navn:</label>
   <input type="text" name="name" id="name">
@@ -32,7 +32,7 @@
 
 <div id="model" class="model" style="display: none;" onclick="ToggleModel()">
   <div class="model-content" onclick="event.stopPropagation()">
-    <h2>Vælg server til udførsel af opgave</h2>
+    <h2>Vælg server til udførsel af test</h2>
     <select name="server" id="server-select">
       {{#each servers}}
       <option value="{{this.slug}}">{{this.name}}</option>
@@ -60,13 +60,10 @@
     if (!testSlug && !serverId) return
     fetch(`/opgave/${testSlug}/run`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(serverId),
+      body: serverId,
     })
       .then((res) => {
-        if (!res.ok) throw new Error("Gem mislykkedes");
+        if (!res.ok) throw new Error("Request Failed");
         return res.text();
       })
       .then((msg) => alert(msg))
