@@ -588,20 +588,40 @@ path {
   fill: #3da6cc60;
 }
 
+rect:nth-of-type(5n + 1) {
+  fill: #f0f0f0;
+}
+
+rect:nth-of-type(5n + 2) {
+  fill: #d9d9d9;
+}
+
+rect:nth-of-type(5n + 3) {
+  fill: #bfbfbf;
+}
+
+rect:nth-of-type(5n + 4) {
+  fill: #a6a6a6;
+}
+
+rect:nth-of-type(5n) {
+  fill: #8c8c8c;
+}
+
 .idle {
-  fill: #e7e7e7;
+  fill: #e7e7e7 !important;
 }
 
 .warmup {
-  fill: #f6f2cf;
+  fill: #f6f2cf !important;
 }
 
 .work {
-  fill: #d2e6d3;
+  fill: #d2e6d3 !important;
 }
 
 .cooldown {
-  fill: #f6e1c3;
+  fill: #f6e1c3 !important;
 }
 
 .tjek {
