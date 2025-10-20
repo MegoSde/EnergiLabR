@@ -48,26 +48,6 @@ CREATE TABLE IF NOT EXISTS public.test_sessions (
 	CONSTRAINT test_sessions_slug_key UNIQUE (slug)
 );
 
--- Table Triggers
-create trigger trg_update_summary_on_session_change after
-update
-    on
-    public.test_sessions for each row execute function trg_refresh_summary_from_test_sessions();
-create trigger trg_set_initial_slug before
-insert
-    on
-    public.test_sessions for each row execute function set_initial_slug();
-create trigger trg_update_slug_on_name_change before
-update
-    on
-    public.test_sessions for each row execute function set_slug_on_name_change();
-create trigger trg_ensure_slug_unique after
-insert
-    or
-update
-    on
-    public.test_sessions for each row execute function ensure_slug_unique();
-
 CREATE TABLE IF NOT EXISTS public.measurements (
 	id serial4 NOT NULL,
 	session_id int4 NULL,
@@ -78,6 +58,100 @@ CREATE TABLE IF NOT EXISTS public.measurements (
 	CONSTRAINT measurements_pkey PRIMARY KEY (id),
 	CONSTRAINT measurements_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS public.test_states (
+	id serial4 NOT NULL,
+	session_id int4 NULL,
+	"name" text NOT NULL,
+	start_time timestamp NOT NULL,
+	end_time timestamp NULL,
+	CONSTRAINT test_states_pkey PRIMARY KEY (id),
+	CONSTRAINT test_states_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
+);
+
+CREATE OR REPLACE VIEW public.current_test_state
+AS SELECT test_id,
+    test_name,
+    test_start,
+    state_name,
+    state_start
+   FROM ( SELECT s.id AS test_id,
+            s.name AS test_name,
+            s.start_time AS test_start,
+            st.name AS state_name,
+            st.start_time AS state_start
+           FROM test_sessions s
+             JOIN test_states st ON st.session_id = s.id
+          WHERE s.end_time IS NULL AND st.end_time IS NULL
+          ORDER BY s.start_time DESC
+         LIMIT 1) active;
+
+CREATE OR REPLACE VIEW public.tests_overview
+AS SELECT slug,
+    id AS test_id,
+    name,
+    start_time AS start_ts,
+    end_time AS end_ts,
+    to_char(start_time, 'YYYY-MM-DD HH24:MI:SS'::text) AS start_time,
+    EXTRACT(epoch FROM end_time - start_time)::double precision AS duration_sec,
+    to_char(end_time - start_time, 'HH24:MI:SS'::text) AS duration_hms,
+    summary ->> 'joules'::text AS joules,
+    summary ->> 'temperature'::text AS temperature
+   FROM test_sessions ts;
+
+CREATE OR REPLACE FUNCTION public.ensure_slug_unique()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+  conflict_exists boolean;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM test_sessions
+    WHERE slug = NEW.slug AND id <> NEW.id
+  ) INTO conflict_exists;
+
+  IF conflict_exists THEN
+    UPDATE test_sessions
+    SET slug = NEW.slug || '-' || NEW.id
+    WHERE id = NEW.id;
+  END IF;
+
+  RETURN NULL;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.update_test_summary(p_session_id integer)
+ RETURNS void
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+  val numeric;
+  json_data jsonb := '{}'::jsonb;
+BEGIN
+  SELECT CEIL(SUM(value))::int INTO val
+  FROM measurements
+  WHERE session_id = p_session_id AND key = 'joules';
+
+  IF val IS NOT NULL THEN
+    json_data := json_data || jsonb_build_object('joules', val);
+  END IF;
+
+  SELECT ROUND(AVG(value)::numeric, 1) INTO val
+  FROM measurements
+  WHERE session_id = p_session_id AND key = 'temperatureC';
+
+  IF val IS NOT NULL THEN
+    json_data := json_data || jsonb_build_object('temperatureC', val);
+  END IF;
+
+  UPDATE test_sessions
+  SET summary = json_data
+  WHERE id = p_session_id;
+END;
+$function$
+;
 
 CREATE OR REPLACE FUNCTION public.generate_graph(p_session_id integer)
  RETURNS void
@@ -227,69 +301,6 @@ END;
 $function$
 ;
 
-CREATE TABLE IF NOT EXISTS public.test_states (
-	id serial4 NOT NULL,
-	session_id int4 NULL,
-	"name" text NOT NULL,
-	start_time timestamp NOT NULL,
-	end_time timestamp NULL,
-	CONSTRAINT test_states_pkey PRIMARY KEY (id),
-	CONSTRAINT test_states_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.test_sessions(id) ON DELETE CASCADE
-);
-
-CREATE OR REPLACE VIEW public.current_test_state
-AS SELECT test_id,
-    test_name,
-    test_start,
-    state_name,
-    state_start
-   FROM ( SELECT s.id AS test_id,
-            s.name AS test_name,
-            s.start_time AS test_start,
-            st.name AS state_name,
-            st.start_time AS state_start
-           FROM test_sessions s
-             JOIN test_states st ON st.session_id = s.id
-          WHERE s.end_time IS NULL AND st.end_time IS NULL
-          ORDER BY s.start_time DESC
-         LIMIT 1) active;
-
-CREATE OR REPLACE VIEW public.tests_overview
-AS SELECT slug,
-    id AS test_id,
-    name,
-    start_time AS start_ts,
-    end_time AS end_ts,
-    to_char(start_time, 'YYYY-MM-DD HH24:MI:SS'::text) AS start_time,
-    EXTRACT(epoch FROM end_time - start_time)::double precision AS duration_sec,
-    to_char(end_time - start_time, 'HH24:MI:SS'::text) AS duration_hms,
-    summary ->> 'joules'::text AS joules,
-    summary ->> 'temperature'::text AS temperature
-   FROM test_sessions ts;
-
-CREATE OR REPLACE FUNCTION public.ensure_slug_unique()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-DECLARE
-  conflict_exists boolean;
-BEGIN
-  SELECT EXISTS (
-    SELECT 1 FROM test_sessions
-    WHERE slug = NEW.slug AND id <> NEW.id
-  ) INTO conflict_exists;
-
-  IF conflict_exists THEN
-    UPDATE test_sessions
-    SET slug = NEW.slug || '-' || NEW.id
-    WHERE id = NEW.id;
-  END IF;
-
-  RETURN NULL;
-END;
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.insert_measurements(test_id integer, ts timestamp without time zone, measurements jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -324,79 +335,6 @@ BEGIN
             kv.value::DOUBLE PRECISION
         );
     END LOOP;
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.set_initial_slug()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  IF NEW.slug IS NULL OR NEW.slug = '' THEN
-    NEW.slug := slugify(NEW.name);
-  END IF;
-  RETURN NEW;
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.set_slug_on_name_change()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  -- Kun hvis navnet er ændret og slug ikke er manuelt ændret
-  IF NEW.name IS DISTINCT FROM OLD.name AND (NEW.slug IS NULL OR NEW.slug = OLD.slug) THEN
-    NEW.slug := slugify(NEW.name);
-  END IF;
-
-  RETURN NEW;
-END;
-$function$
-;
-
-CREATE EXTENSION IF NOT EXISTS unaccent;
-
-CREATE OR REPLACE FUNCTION public.slugify(text)
- RETURNS text
- LANGUAGE plpgsql
- IMMUTABLE
-AS $function$
-BEGIN
-  RETURN regexp_replace(
-           regexp_replace(
-             lower(unaccent($1)),
-             '[^a-z0-9]+', '-', 'g'
-           ),
-           '(^-|-$)', '',
-           'g'
-         );
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.trg_refresh_summary_from_measurements()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  PERFORM update_test_summary(NEW.session_id);
-  RETURN NEW;
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.trg_refresh_summary_from_test_sessions()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  IF NEW.end_time IS DISTINCT FROM OLD.end_time THEN
-    PERFORM update_test_summary(NEW.id);
-    PERFORM generate_graph(NEW.id);
-  END IF;
-  RETURN NEW;
 END;
 $function$
 ;
@@ -469,33 +407,95 @@ END;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.update_test_summary(p_session_id integer)
- RETURNS void
+CREATE EXTENSION IF NOT EXISTS unaccent;
+
+CREATE OR REPLACE FUNCTION public.slugify(text)
+ RETURNS text
  LANGUAGE plpgsql
+ IMMUTABLE
 AS $function$
-DECLARE
-  val numeric;
-  json_data jsonb := '{}'::jsonb;
 BEGIN
-  SELECT CEIL(SUM(value))::int INTO val
-  FROM measurements
-  WHERE session_id = p_session_id AND key = 'joules';
-
-  IF val IS NOT NULL THEN
-    json_data := json_data || jsonb_build_object('joules', val);
-  END IF;
-
-  SELECT ROUND(AVG(value)::numeric, 1) INTO val
-  FROM measurements
-  WHERE session_id = p_session_id AND key = 'temperatureC';
-
-  IF val IS NOT NULL THEN
-    json_data := json_data || jsonb_build_object('temperatureC', val);
-  END IF;
-
-  UPDATE test_sessions
-  SET summary = json_data
-  WHERE id = p_session_id;
+  RETURN regexp_replace(
+           regexp_replace(
+             lower(unaccent($1)),
+             '[^a-z0-9]+', '-', 'g'
+           ),
+           '(^-|-$)', '',
+           'g'
+         );
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.trg_refresh_summary_from_test_sessions()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.end_time IS DISTINCT FROM OLD.end_time THEN
+    PERFORM update_test_summary(NEW.id);
+    PERFORM generate_graph(NEW.id);
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.set_initial_slug()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.slug IS NULL OR NEW.slug = '' THEN
+    NEW.slug := slugify(NEW.name);
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.set_slug_on_name_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  -- Kun hvis navnet er ændret og slug ikke er manuelt ændret
+  IF NEW.name IS DISTINCT FROM OLD.name AND (NEW.slug IS NULL OR NEW.slug = OLD.slug) THEN
+    NEW.slug := slugify(NEW.name);
+  END IF;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.trg_refresh_summary_from_measurements()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  PERFORM update_test_summary(NEW.session_id);
+  RETURN NEW;
+END;
+$function$
+;
+
+-- Table Triggers
+create trigger trg_update_summary_on_session_change after
+update
+    on
+    public.test_sessions for each row execute function trg_refresh_summary_from_test_sessions();
+create trigger trg_set_initial_slug before
+insert
+    on
+    public.test_sessions for each row execute function set_initial_slug();
+create trigger trg_update_slug_on_name_change before
+update
+    on
+    public.test_sessions for each row execute function set_slug_on_name_change();
+create trigger trg_ensure_slug_unique after
+insert
+    or
+update
+    on
+    public.test_sessions for each row execute function ensure_slug_unique();
