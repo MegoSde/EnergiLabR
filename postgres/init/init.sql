@@ -239,6 +239,10 @@ BEGIN
     BEGIN
       diff := min_max.max_value - min_max.min_value;
 
+      IF diff = 0 THEN
+        diff := 1;
+      END IF;
+
       factor := CASE
         WHEN diff BETWEEN 0.0 AND 10.0 THEN 10.0
         WHEN diff > 10.0 AND diff <= 100.0 THEN 1.0

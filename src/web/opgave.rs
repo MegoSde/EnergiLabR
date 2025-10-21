@@ -295,7 +295,7 @@ async fn run_plan(
         }
     });
 
-    (StatusCode::OK, format!("Opgave {} kører nu", plan.name)).into_response()
+    (StatusCode::OK, format!("Planen {} kører nu", plan.name)).into_response()
 }
 
 async fn get_opgaver(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -490,7 +490,7 @@ async fn run_opgave(
         .await;
     });
 
-    (StatusCode::OK, format!("Opgave {} kører nu", name)).into_response()
+    (StatusCode::OK, format!("Testen {} kører nu", name)).into_response()
 }
 
 fn render_with_layout<T: Serialize>(
