@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, data FROM opgaver WHERE slug = $1",
+  "query": "SELECT name, data FROM plans WHERE slug = $1",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "cd857afe1240844777b5b4c24fff94d7364ebccc685d57a5d81bd25ce07a9fda"
+  "hash": "a2d4d18c701d1c9738d042c504d22b174949c56849785ea612ae724451706e49"
 }

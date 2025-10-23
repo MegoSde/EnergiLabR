@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE opgaveplaner SET data = $1 WHERE slug = $2",
+  "query": "UPDATE plans SET data = $1 WHERE slug = $2",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "421cdbcf5b7a99ddb3cba33fe0b57039845c670bd216ee0bd7f28921ec85dc57"
+  "hash": "c71b0eb7d983f4aeec491334040bf117b7d5105da5d859d44f98e68df7904b3f"
 }

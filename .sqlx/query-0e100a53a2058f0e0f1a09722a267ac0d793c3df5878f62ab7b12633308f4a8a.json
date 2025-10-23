@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO opgaver (name, slug)\n        VALUES ($1, $2)\n        ",
+  "query": "\n        INSERT INTO tests (name, slug)\n        VALUES ($1, $2)\n        ",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "cc0e302f69dcc9dbd1d2a934f0c811bb2c22ee8d68724506d1f7ac136d374a40"
+  "hash": "0e100a53a2058f0e0f1a09722a267ac0d793c3df5878f62ab7b12633308f4a8a"
 }

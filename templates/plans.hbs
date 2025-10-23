@@ -9,7 +9,7 @@
     </tr>
   </thead>
   <tbody>
-    {{#each planer}}
+    {{#each plans}}
       <tr>
         <td>{{this.name}}</td>
         <td>
@@ -24,7 +24,7 @@
 </table>
 
 <h2>Opret ny plan</h2>
-<form action="/planer/new" method="post">
+<form action="/plans/new" method="post">
   <label for="name">Navn:</label>
   <input type="text" name="name" id="name">
   <button>Opret</button>

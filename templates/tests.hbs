@@ -1,29 +1,72 @@
-<h1>Resultater oversigt</h1>
+<h1>Tests</h1>
 
 <table class="tests">
   <thead>
     <tr>
       <th>Navn</th>
-      <th>Start</th>
-      <th class="right">Varighed</th>
-      <th class="right">Energi (J)</th>
-      <th class="right">Temperatur (°C)</th>
-      <th>Detaljer</th>
+      <th>Ændre</th>
+      <th>Udfør test</th>
     </tr>
   </thead>
   <tbody>
     {{#each tests}}
       <tr>
         <td>{{this.name}}</td>
-        <td class="ms nowrap">{{this.start_time}}</td>
-        <td class="ms right">{{#if this.duration_hms}}{{this.duration_hms}}{{else}}Active{{/if}}</td>
-        <td class="ms right">{{this.joules}}</td>
-        <td class="ms right">{{this.temperature}}</td>
         <td>
-          <a href="/test/{{this.slug}}" class="button is-small is-link">Se</a>
+          <a href="/test/{{this.slug}}" class="button is-small is-link">Redigér</a>
+        </td>
+        <td>
+          <button class="run-button" onclick="ToggleModel('{{this.slug}}')">Udfør</button>
         </td>
       </tr>
     {{/each}}
   </tbody>
 </table>
 
+<h2>Opret ny test</h2>
+<form action="/tests/new" method="post">
+  <label for="name">Navn:</label>
+  <input type="text" name="name" id="name">
+  <button>Opret</button>
+</form>
+
+<div id="model" class="model" style="display: none;" onclick="ToggleModel()">
+  <div class="model-content" onclick="event.stopPropagation()">
+    <h2>Vælg server til udførsel af test</h2>
+    <select name="server" id="server-select">
+      {{#each servers}}
+      <option value="{{this.slug}}">{{this.name}}</option>
+      {{/each}}
+    </select>
+    <button class="run-button" onclick="Run()">Udfør</button>
+  </div>
+</div>
+
+<script>
+  const model = document.getElementById("model")
+  let testSlug
+  let serverId = document.getElementById("server-select").value
+
+  document.getElementById("server-select").addEventListener("change", (e) => {
+    serverId = e.target.value
+  })
+
+  function ToggleModel(slug) {
+    model.style.display = model.style.display == "none" ? "flex" : "none"
+    testSlug = slug
+  }
+
+  function Run() {
+    if (!testSlug && !serverId) return
+    fetch(`/test/${testSlug}/run`, {
+      method: "POST",
+      body: serverId,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("Request Failed");
+        return res.text();
+      })
+      .then((msg) => alert(msg))
+      .catch((err) => alert("Fejl: " + err.message));
+  }
+</script>

@@ -20,9 +20,9 @@ use tower_http::{
 
 mod setup;
 use setup::{handle_new_device, setup_detail_page, setup_page, update_device};
-mod opgave;
-mod state;
 mod tests;
+mod state;
+mod results;
 pub use state::StateAction;
 
 mod live;
@@ -116,8 +116,8 @@ pub async fn run_server(
         .route("/setup/server/{slug}", post(update_server))
         .route("/setup/server/{slug}/check", get(check_connection))
         .merge(state::router(state.clone().into()))
+        .merge(results::router(state.clone().into()))
         .merge(tests::router(state.clone().into()))
-        .merge(opgave::router(state.clone().into()))
         .route(
             "/ws",
             get({
@@ -148,14 +148,14 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
     handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
-    handlebars.register_template_file("tests", "./templates/tests.hbs").unwrap();
-    handlebars.register_template_file("test_details", "./templates/test_details.hbs").unwrap();
+    handlebars.register_template_file("results", "./templates/results.hbs").unwrap();
+    handlebars.register_template_file("result_details", "./templates/result_details.hbs").unwrap();
     handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     handlebars.register_template_file("edit_server", "./templates/edit_server.hbs").unwrap();
-    handlebars.register_template_file("opgaver", "./templates/opgaver.hbs").unwrap();
-    handlebars.register_template_file("edit_opgave", "./templates/edit_opgave.hbs").unwrap();
-    handlebars.register_template_file("planer", "./templates/planer.hbs").unwrap();
+    handlebars.register_template_file("tests", "./templates/tests.hbs").unwrap();
+    handlebars.register_template_file("edit_test", "./templates/edit_test.hbs").unwrap();
+    handlebars.register_template_file("plans", "./templates/plans.hbs").unwrap();
     handlebars.register_template_file("edit_plan", "./templates/edit_plan.hbs").unwrap();
     Arc::new(handlebars)
 }

@@ -22,14 +22,14 @@ CREATE TABLE IF NOT EXISTS public.server_config (
   password text NULL
 );
 
-CREATE TABLE IF NOT EXISTS public.opgaver (
+CREATE TABLE IF NOT EXISTS public.tests (
   id serial PRIMARY KEY,
   name text NOT NULL UNIQUE,
   slug text NOT NULL UNIQUE,
   data jsonb DEFAULT '[{"data": "Idle", "type": 1}, {"data": "5", "type": 2}, {"data": "Warmup", "type": 1}, {"data": "5", "type": 2}, {"data": "Work", "type": 1}, {"data": "5", "type": 2}, {"data": "Cooldown", "type": 1}, {"data": "5", "type": 2}]'::jsonb NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS public.opgaveplaner (
+CREATE TABLE IF NOT EXISTS public.plans (
   id serial PRIMARY KEY,
   name text NOT NULL UNIQUE,
   slug text NOT NULL UNIQUE,
@@ -86,7 +86,7 @@ AS SELECT test_id,
           ORDER BY s.start_time DESC
          LIMIT 1) active;
 
-CREATE OR REPLACE VIEW public.tests_overview
+CREATE OR REPLACE VIEW public.results_overview
 AS SELECT slug,
     id AS test_id,
     name,
