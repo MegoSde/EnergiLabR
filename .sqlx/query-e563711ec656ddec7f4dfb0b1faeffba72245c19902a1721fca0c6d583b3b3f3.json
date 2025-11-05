@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT update_test_state($1, $2, $3, $4)",
+  "query": "SELECT update_test_state($1, $2, $3, $4, $5, $6)",
   "describe": {
     "columns": [
       {
@@ -14,12 +14,14 @@
         "Text",
         "Text",
         "Timestamp",
-        "Text"
+        "Text",
+        "Int4",
+        "Int4"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "a61546fd6fb4f6ace2f30ecf87b214d6b5549699ee5f88fa97bc384d2427bb05"
+  "hash": "e563711ec656ddec7f4dfb0b1faeffba72245c19902a1721fca0c6d583b3b3f3"
 }

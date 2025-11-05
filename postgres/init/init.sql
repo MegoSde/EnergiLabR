@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS public.plans (
   data jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS public.plan_sessions (
+	id serial PRIMARY KEY,
+  name text NOT NULL UNIQUE,
+  slug text NOT NULL UNIQUE,
+	started_at timestamp NOT NULL DEFAULT NOW(),
+  plan_id integer NOT NULL REFERENCES public.plans(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS public.test_sessions (
 	id serial4 NOT NULL,
 	"name" text NOT NULL,
@@ -44,6 +52,8 @@ CREATE TABLE IF NOT EXISTS public.test_sessions (
 	summary jsonb NULL,
   graph_data jsonb NULL,
 	slug text NULL,
+  ref_test_id integer REFERENCES public.tests(id) ON DELETE CASCADE,
+  plan_session_id integer REFERENCES public.plan_sessions(id) ON DELETE CASCADE,
 	CONSTRAINT test_sessions_pkey PRIMARY KEY (id),
 	CONSTRAINT test_sessions_slug_key UNIQUE (slug)
 );
@@ -96,7 +106,8 @@ AS SELECT slug,
     EXTRACT(epoch FROM end_time - start_time)::double precision AS duration_sec,
     to_char(end_time - start_time, 'HH24:MI:SS'::text) AS duration_hms,
     summary ->> 'joules'::text AS joules,
-    summary ->> 'temperature'::text AS temperature
+    summary ->> 'temperature'::text AS temperature,
+    plan_session_id
    FROM test_sessions ts;
 
 CREATE OR REPLACE FUNCTION public.ensure_slug_unique()
@@ -343,7 +354,14 @@ END;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.update_test_state(action text, name text, ts timestamp without time zone, initial_state_name text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.update_test_state(
+  action text, 
+  name text, 
+  ts timestamp without time zone, 
+  initial_state_name text DEFAULT NULL,
+  test_ref_id integer DEFAULT NULL,
+  plan_session_ref_id integer DEFAULT NULL
+)
  RETURNS text
  LANGUAGE plpgsql
 AS $function$
@@ -367,8 +385,8 @@ BEGIN
         END IF;
 
         -- Start ny test
-        INSERT INTO test_sessions(name, start_time)
-        VALUES (name, ts)
+        INSERT INTO test_sessions(name, start_time, ref_test_id, plan_session_id)
+        VALUES (name, ts, test_ref_id, plan_session_ref_id)
         RETURNING id INTO current_test_id;
 
         -- Indsæt initial state "idle"

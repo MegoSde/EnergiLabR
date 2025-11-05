@@ -1,5 +1,9 @@
 <h1>Resultater oversigt</h1>
 
+<div class="flex">
+  <a href="/results/plans" class="tab" style="border-right: 0;">Planer</a>
+  <a href="/results/tests" class="tab active">Individuelle Tests</a>
+</div>
 <table class="tests">
   <thead>
     <tr>
@@ -20,7 +24,7 @@
         <td class="ms right">{{this.joules}}</td>
         <td class="ms right">{{this.temperature}}</td>
         <td>
-          <a href="/result/{{this.slug}}" class="button is-small is-link">Se</a>
+          <a href="/results/tests/{{this.slug}}" class="button is-small is-link">Se</a>
         </td>
       </tr>
     {{/each}}

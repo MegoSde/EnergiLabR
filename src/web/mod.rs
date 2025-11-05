@@ -38,6 +38,8 @@ pub enum StreamCommand {
         name: Option<String>,
         respond_to: oneshot::Sender<Result<(), String>>,
         initial_state_name: Option<String>,
+        ref_test_id: Option<i32>,
+        plan_session_id: Option<i32>,
     },
 }
 
@@ -148,8 +150,10 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
     handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
     handlebars.register_template_file("state", "./templates/state.hbs").unwrap();
-    handlebars.register_template_file("results", "./templates/results.hbs").unwrap();
-    handlebars.register_template_file("result_details", "./templates/result_details.hbs").unwrap();
+    handlebars.register_template_file("results_tests", "./templates/results_tests.hbs").unwrap();
+    handlebars.register_template_file("results_plans", "./templates/results_plans.hbs").unwrap();
+    handlebars.register_template_file("result_test_details", "./templates/result_test_details.hbs").unwrap();
+    handlebars.register_template_file("result_plan_details", "./templates/result_plan_details.hbs").unwrap();
     handlebars.register_template_file("edit_sut_cpu_net", "./templates/edit_sut_cpu_net.hbs").unwrap();
     handlebars.register_template_file("edit_shelly_plugsg3", "./templates/edit_shelly_plugsg3.hbs").unwrap();
     handlebars.register_template_file("edit_server", "./templates/edit_server.hbs").unwrap();

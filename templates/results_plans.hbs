@@ -1,0 +1,25 @@
+<h1>Resultater oversigt</h1>
+
+<div class="flex">
+  <a href="/results/plans" class="tab active">Planer</a>
+  <a href="/results/tests" class="tab" style="border-left: 0;">Individuelle Tests</a>
+</div>
+<table class="tests">
+  <thead>
+    <tr>
+      <th>Navn</th>
+      <th>Detaljer</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{#each plan_sessions}}
+      <tr>
+        <td>{{this.name}}</td>
+        <td>
+          <a href="/results/plans/{{this.slug}}" class="button is-small is-link">Se</a>
+        </td>
+      </tr>
+    {{/each}}
+  </tbody>
+</table>
+

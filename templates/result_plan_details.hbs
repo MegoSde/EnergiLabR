@@ -1,0 +1,29 @@
+<h1>{{name}}</h1>
+
+<table class="tests">
+  <thead>
+    <tr>
+      <th>Navn</th>
+      <th>Start</th>
+      <th class="right">Varighed</th>
+      <th class="right">Energi (J)</th>
+      <th class="right">Temperatur (°C)</th>
+      <th>Detaljer</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{#each results}}
+      <tr>
+        <td>{{this.name}}</td>
+        <td class="ms nowrap">{{this.start_time}}</td>
+        <td class="ms right">{{#if this.duration_hms}}{{this.duration_hms}}{{else}}Active{{/if}}</td>
+        <td class="ms right">{{this.joules}}</td>
+        <td class="ms right">{{this.temperature}}</td>
+        <td>
+          <a href="/results/tests/{{this.slug}}" class="button is-small is-link">Se</a>
+        </td>
+      </tr>
+    {{/each}}
+  </tbody>
+</table>
+

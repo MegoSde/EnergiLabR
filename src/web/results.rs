@@ -50,15 +50,17 @@ struct RawData {
 
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
-        .route("/results", get(get_results))
-        .route("/result/{slug}", get(get_result))
+        .route("/results/tests", get(get_results_tests))
+        .route("/results/plans", get(get_results_plans))
+        .route("/results/tests/{slug}", get(get_test_result))
+        .route("/results/plans/{slug}", get(get_plan_result))
         .route("/result/{slug}/data", get(get_raw_data))
         .with_state(state)
 }
 
-async fn get_results(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+async fn get_results_tests(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let results: Vec<ResultOverview> = match sqlx::query_as::<_, ResultOverview>(
-        "SELECT * FROM results_overview ORDER BY start_ts DESC",
+        "SELECT * FROM results_overview where plan_session_id is null ORDER BY start_ts DESC",
     )
     .fetch_all(&state.db)
     .await
@@ -75,13 +77,37 @@ async fn get_results(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 
     render_with_layout(
         &state.hb,
-        "results",
+        "results_tests",
         &json!({ "results": results }),
         "Resultater",
     )
 }
 
-async fn get_result(
+async fn get_results_plans(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let plan_sessions = sqlx::query!("select name, slug from plan_sessions")
+        .fetch_all(&state.db)
+        .await
+        .expect("Kunne ikke hente Plan Sessions");
+
+    let plan_sessions_json: Vec<_> = plan_sessions
+        .iter()
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "slug": s.slug,
+            })
+        })
+        .collect();
+
+    render_with_layout(
+        &state.hb,
+        "results_plans",
+        &json!({ "plan_sessions": plan_sessions_json }),
+        "Resultater",
+    )
+}
+
+async fn get_test_result(
     Path(slug): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
@@ -96,7 +122,7 @@ async fn get_result(
         Err(Error::RowNotFound) => {
             return (
                 axum::http::StatusCode::NOT_FOUND,
-                format!("Ingen resultat med slug: {}", slug),
+                format!("Ingen test resultat med slug: {}", slug),
             )
                 .into_response();
         }
@@ -124,9 +150,59 @@ async fn get_result(
 
     render_with_layout(
         &state.hb,
-        "result_details",
+        "result_test_details",
         &json!({ "title": &test.name, "slug": slug,  "states": &states, "graph": graph_data }),
         &slug,
+    )
+}
+
+async fn get_plan_result(
+    Path(slug): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let plan = match sqlx::query!("SELECT id, name FROM plan_sessions WHERE slug = $1", slug)
+        .fetch_one(&state.db)
+        .await
+    {
+        Ok(data) => data,
+        Err(Error::RowNotFound) => {
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                format!("Ingen plan resultat med slug: {}", slug),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let results: Vec<ResultOverview> = match sqlx::query_as::<_, ResultOverview>(
+        "SELECT * FROM results_overview where plan_session_id = $1 ORDER BY start_ts DESC",
+    )
+    .bind(plan.id)
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(data) => data,
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    render_with_layout(
+        &state.hb,
+        "result_plan_details",
+        &json!({ "results": results, "name": plan.name }),
+        "Resultater",
     )
 }
 

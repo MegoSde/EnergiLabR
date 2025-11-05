@@ -783,3 +783,21 @@ rect:nth-of-type(5n) {
   width: 100%;
   box-sizing: border-box;
 }
+
+.tab {
+  color: black;
+  text-decoration: none;
+  padding: 0.5rem;
+  border: 1px solid;
+  display: inline-block;
+  font-weight: 600;
+}
+
+.tab.active {
+  color: #1f7a1f;
+  background: #f6fdf7;
+}
+
+.flex {
+  display: flex;
+}

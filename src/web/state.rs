@@ -96,6 +96,8 @@ async fn post_state(
         name: form.name.clone(),
         respond_to: tx,
         initial_state_name: None,
+        ref_test_id: None,
+        plan_session_id: None,
     };
 
     let status = match state.stream_tx.send(cmd) {

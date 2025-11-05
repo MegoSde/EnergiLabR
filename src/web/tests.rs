@@ -190,7 +190,7 @@ async fn run_plan(
     State(state): State<Arc<AppState>>,
     body: String,
 ) -> impl IntoResponse {
-    let plan = match sqlx::query!("SELECT name, data FROM plans WHERE slug = $1", slug)
+    let plan = match sqlx::query!("SELECT id, name, data FROM plans WHERE slug = $1", slug)
         .fetch_one(&state.db)
         .await
     {
@@ -251,25 +251,53 @@ async fn run_plan(
         }
     };
 
+    let plan_session_name = format!("{}: {}", plan.name, Local::now().format("%d-%m-%Y %H:%M"));
+    let plan_session_slug = slugify(&plan_session_name);
+
+    let plan_session_id = match sqlx::query!(
+        r#"
+        INSERT INTO plan_sessions (name, slug, plan_id)
+        VALUES ($1, $2, $3)
+        RETURNING id
+        "#,
+        plan_session_name,
+        plan_session_slug,
+        plan.id
+    )
+    .fetch_one(&state.db)
+    .await
+    {
+        Ok(record) => record.id,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Fejl ved oprettelse af plan session: {}", e),
+            )
+                .into_response();
+        }
+    };
+
     task::spawn(async move {
         let mut counters: HashMap<String, usize> = HashMap::new();
 
         for item in items {
-            let opgave =
-                match sqlx::query!("SELECT name, data FROM tests WHERE slug = $1", item.slug)
-                    .fetch_one(&state.db)
-                    .await
-                {
-                    Ok(data) => data,
-                    Err(Error::RowNotFound) => {
-                        println!("Ingen test med slug: {}", item.slug);
-                        continue;
-                    }
-                    Err(e) => {
-                        println!("Databasefejl: {}", e);
-                        return;
-                    }
-                };
+            let opgave = match sqlx::query!(
+                "SELECT id, name, data FROM tests WHERE slug = $1",
+                item.slug
+            )
+            .fetch_one(&state.db)
+            .await
+            {
+                Ok(data) => data,
+                Err(Error::RowNotFound) => {
+                    println!("Ingen test med slug: {}", item.slug);
+                    continue;
+                }
+                Err(e) => {
+                    println!("Databasefejl: {}", e);
+                    return;
+                }
+            };
 
             let count = counters
                 .entry(item.slug.clone())
@@ -277,6 +305,8 @@ async fn run_plan(
                 .or_insert(1);
 
             run(
+                opgave.id,
+                Some(plan_session_id),
                 format!(
                     "{} #{}: {}",
                     opgave.name,
@@ -415,7 +445,7 @@ async fn run_test(
     State(state): State<Arc<AppState>>,
     body: String,
 ) -> impl IntoResponse {
-    let opgave = match sqlx::query!("SELECT name, data FROM tests WHERE slug = $1", slug)
+    let opgave = match sqlx::query!("SELECT id, name, data FROM tests WHERE slug = $1", slug)
         .fetch_one(&state.db)
         .await
     {
@@ -470,6 +500,8 @@ async fn run_test(
 
     task::spawn(async move {
         run(
+            opgave.id,
+            None,
             format!(
                 "{}: {}",
                 opgave.name,
@@ -518,6 +550,8 @@ fn render_with_layout<T: Serialize>(
 }
 
 async fn run(
+    test_id: i32,
+    plan_id: Option<i32>,
     opgave_name: String,
     opgave_data: serde_json::Value,
     session: Arc<Handle<Client>>,
@@ -544,12 +578,16 @@ async fn run(
             name: Some(opgave_name),
             respond_to: tx,
             initial_state_name: Some(first_item.data.clone()),
+            ref_test_id: Some(test_id),
+            plan_session_id: plan_id,
         },
         _ => StreamCommand::UpdateState {
             action: StateAction::StartTest,
             name: Some(opgave_name),
             respond_to: tx,
             initial_state_name: None,
+            ref_test_id: None,
+            plan_session_id: None,
         },
     };
 
@@ -587,6 +625,8 @@ async fn run(
                     name: Some(item.data.clone()),
                     respond_to: tx,
                     initial_state_name: None,
+                    ref_test_id: None,
+                    plan_session_id: None,
                 };
 
                 match state.stream_tx.send(cmd) {
@@ -672,6 +712,8 @@ async fn run(
         name: Some(Local::now().to_string()),
         respond_to: tx,
         initial_state_name: None,
+        ref_test_id: None,
+        plan_session_id: None,
     };
 
     match state.stream_tx.send(cmd) {

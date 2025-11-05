@@ -1,18 +1,18 @@
-mod measurement;
-mod web;
 mod db;
+mod measurement;
 mod ssh;
+mod web;
 
-use std::sync::Arc;
-use std::collections::HashMap;
-use std::env;
-use time::{OffsetDateTime, PrimitiveDateTime};
 use dotenvy::dotenv;
 use prost::Message;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::collections::HashMap;
+use std::env;
+use std::sync::Arc;
+use time::{OffsetDateTime, PrimitiveDateTime};
 use tokio::{
     signal,
-    sync::{mpsc::UnboundedSender, mpsc::unbounded_channel, Mutex},
+    sync::{Mutex, mpsc::UnboundedSender, mpsc::unbounded_channel},
     task,
     time::{Duration, interval},
 };
@@ -21,7 +21,7 @@ use futures::future::join_all;
 
 use measurement::measurement_api::MeasurementDevice;
 use measurement::{get_handler_for, register_devices};
-use web::{StreamCommand, StateAction};
+use web::{StateAction, StreamCommand};
 
 include!(concat!(env!("OUT_DIR"), "/live_data.rs"));
 
@@ -53,8 +53,7 @@ async fn main() {
 
     task::spawn(async move {
         let mut ticker = interval(Duration::from_secs(1));
-        let mut devices: Vec<Box<dyn MeasurementDevice>> = 
-            load_devices_from_db(&pool_clone).await;
+        let mut devices: Vec<Box<dyn MeasurementDevice>> = load_devices_from_db(&pool_clone).await;
 
         loop {
             ticker.tick().await;
@@ -73,6 +72,8 @@ async fn main() {
                         name,
                         respond_to,
                         initial_state_name,
+                        ref_test_id,
+                        plan_session_id,
                     } => {
                         println!(
                             "[stream] Opdatering anmodet: {:?} {:?} @ {:?}",
@@ -86,11 +87,13 @@ async fn main() {
                         };
 
                         let result = sqlx::query_scalar!(
-                            "SELECT update_test_state($1, $2, $3, $4)",
+                            "SELECT update_test_state($1, $2, $3, $4, $5, $6)",
                             action_str,
                             name,
                             timestamp,
-                            initial_state_name
+                            initial_state_name,
+                            ref_test_id,
+                            plan_session_id
                         )
                         .fetch_one(&pool_clone)
                         .await;
@@ -106,11 +109,16 @@ async fn main() {
                                                 active_test_id = Some(id);
                                             }
                                             Ok(None) => {
-                                                println!("[stream] Startet test, men fandt ingen aktiv i view.");
+                                                println!(
+                                                    "[stream] Startet test, men fandt ingen aktiv i view."
+                                                );
                                                 active_test_id = None;
                                             }
                                             Err(e) => {
-                                                eprintln!("[stream] Fejl ved hentning af aktiv test: {:?}", e);
+                                                eprintln!(
+                                                    "[stream] Fejl ved hentning af aktiv test: {:?}",
+                                                    e
+                                                );
                                             }
                                         }
                                     }
@@ -246,4 +254,3 @@ async fn load_devices_from_db(pool: &PgPool) -> Vec<Box<dyn MeasurementDevice>> 
 
     devices
 }
-
