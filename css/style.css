@@ -801,3 +801,29 @@ rect:nth-of-type(5n) {
 .flex {
   display: flex;
 }
+
+table.diff th[colspan="2"]:not(:last-child),
+table.diff tr > th:nth-child(2n):not(:last-child),
+table.diff tr > td:nth-child(2n):not(:last-child) {
+  border-right: 1px solid #ccc;
+}
+
+table.diff {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  margin: 0;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  display: block;
+  width: 100%;
+  margin-bottom: 2rem;
+}
+
+table.diff th,
+table.diff td {
+  white-space: nowrap;
+}

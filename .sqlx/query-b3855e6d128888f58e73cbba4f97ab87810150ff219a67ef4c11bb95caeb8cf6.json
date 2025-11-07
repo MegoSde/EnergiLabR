@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select name, slug from plan_sessions",
+  "query": "select name, slug from plan_sessions order by started_at desc",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "5596c5bcb2269e0eebe036aa2d2b71ab86834ebf88fc6afd602a8deb6e38b3e4"
+  "hash": "b3855e6d128888f58e73cbba4f97ab87810150ff219a67ef4c11bb95caeb8cf6"
 }

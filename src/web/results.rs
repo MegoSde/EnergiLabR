@@ -9,7 +9,8 @@ use handlebars::Handlebars;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::Error;
-use std::{sync::Arc, vec};
+use std::{collections::HashMap, sync::Arc, vec};
+use time::PrimitiveDateTime;
 
 use crate::web::AppState;
 
@@ -48,6 +49,18 @@ struct RawData {
     value: f64,
 }
 
+#[derive(Serialize, Debug, Clone)]
+struct TestCell {
+    name: String,
+    value: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct TestsTable {
+    headers: Vec<String>,
+    rows: Vec<HashMap<String, TestCell>>,
+}
+
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/results/tests", get(get_results_tests))
@@ -84,10 +97,11 @@ async fn get_results_tests(State(state): State<Arc<AppState>>) -> impl IntoRespo
 }
 
 async fn get_results_plans(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let plan_sessions = sqlx::query!("select name, slug from plan_sessions")
-        .fetch_all(&state.db)
-        .await
-        .expect("Kunne ikke hente Plan Sessions");
+    let plan_sessions =
+        sqlx::query!("select name, slug from plan_sessions order by started_at desc")
+            .fetch_all(&state.db)
+            .await
+            .expect("Kunne ikke hente Plan Sessions");
 
     let plan_sessions_json: Vec<_> = plan_sessions
         .iter()
@@ -181,6 +195,128 @@ async fn get_plan_result(
         }
     };
 
+    let rows = match sqlx::query!(
+        r#"
+        SELECT 
+            t.name AS test_type,
+            ts.name AS test_name,
+            ts.summary ->> 'joules' AS joules,
+            ts.start_time
+        FROM test_sessions ts
+        JOIN tests t ON ts.ref_test_id = t.id
+        WHERE ts.plan_session_id = $1
+        ORDER BY ts.start_time ASC
+        "#,
+        plan.id
+    )
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Databasefejl: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let mut grouped: HashMap<String, Vec<TestCell>> = HashMap::new();
+    let mut first_seen: HashMap<String, PrimitiveDateTime> = HashMap::new();
+
+    for row in rows {
+        let test_type = row.test_type;
+        let value = row.joules.as_ref().and_then(|v| v.parse::<f64>().ok());
+        let cell = TestCell {
+            name: row.test_name,
+            value,
+        };
+
+        grouped.entry(test_type.clone()).or_default().push(cell);
+
+        first_seen
+            .entry(test_type.clone())
+            .or_insert(row.start_time);
+    }
+
+    let mut headers: Vec<(String, PrimitiveDateTime)> = first_seen.into_iter().collect();
+    headers.sort_by_key(|(_, time)| *time);
+    let headers: Vec<String> = headers.into_iter().map(|(name, _)| name).collect();
+
+    let max_len = grouped.values().map(|v| v.len()).max().unwrap_or(0);
+    let mut table_rows: Vec<HashMap<String, TestCell>> = Vec::new();
+
+    for i in 0..max_len {
+        let mut row: HashMap<String, TestCell> = HashMap::new();
+        for header in &headers {
+            if let Some(cell_list) = grouped.get(header) {
+                if let Some(cell) = cell_list.get(i) {
+                    row.insert(header.clone(), cell.clone());
+                }
+            }
+        }
+        table_rows.push(row);
+    }
+
+    let mut avg_row: HashMap<String, TestCell> = HashMap::new();
+    let mut median_row: HashMap<String, TestCell> = HashMap::new();
+    let mut stddev_row: HashMap<String, TestCell> = HashMap::new();
+
+    for header in &headers {
+        let mut values: Vec<f64> = grouped
+            .get(header)
+            .unwrap_or(&vec![])
+            .iter()
+            .filter_map(|c| c.value)
+            .collect();
+
+        if values.is_empty() {
+            continue;
+        }
+
+        let avg = mean(&values).map(round2);
+        let med = median(&mut values).map(round2);
+        let std = stddev(&values);
+        let std_percent = match (std, avg) {
+            (Some(s), Some(m)) if m != 0.0 => Some(round2((s / m) * 100.0)),
+            _ => None,
+        };
+
+        avg_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Gennemsnit".into(),
+                value: avg,
+            },
+        );
+        median_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Median".into(),
+                value: med,
+            },
+        );
+        stddev_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Std. afvigelse (%)".into(),
+                value: std_percent,
+            },
+        );
+    }
+
+    let mut table_rows_with_stats = Vec::new();
+    table_rows_with_stats.push(avg_row);
+    table_rows_with_stats.push(median_row);
+    table_rows_with_stats.push(stddev_row);
+    table_rows_with_stats.extend(table_rows);
+
+    let tests_table = TestsTable {
+        headers,
+        rows: table_rows_with_stats,
+    };
+
     let results: Vec<ResultOverview> = match sqlx::query_as::<_, ResultOverview>(
         "SELECT * FROM results_overview where plan_session_id = $1 ORDER BY start_ts DESC",
     )
@@ -201,7 +337,7 @@ async fn get_plan_result(
     render_with_layout(
         &state.hb,
         "result_plan_details",
-        &json!({ "results": results, "name": plan.name }),
+        &json!({ "results": results, "name": plan.name, "tests": tests_table }),
         "Resultater",
     )
 }
@@ -322,4 +458,39 @@ fn render_with_layout<T: Serialize>(
         )
             .into_response(),
     }
+}
+
+fn mean(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        None
+    } else {
+        Some(values.iter().copied().sum::<f64>() / values.len() as f64)
+    }
+}
+
+fn median(values: &mut [f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let len = values.len();
+    Some(if len % 2 == 0 {
+        (values[len / 2 - 1] + values[len / 2]) / 2.0
+    } else {
+        values[len / 2]
+    })
+}
+
+fn stddev(values: &[f64]) -> Option<f64> {
+    if values.len() < 2 {
+        return None;
+    }
+    let m = mean(values)?;
+    let variance =
+        values.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (values.len() as f64 - 1.0);
+    Some(variance.sqrt())
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
 }

@@ -1,5 +1,38 @@
 <h1>{{name}}</h1>
 
+<div class="table-wrapper">
+  <table class="tests diff">
+    <thead>
+      <tr>
+        {{#each tests.headers}}
+          <th colspan="2" style="text-align: center;">{{this}}</th>
+        {{/each}}
+      </tr>
+      <tr>
+        {{#each tests.headers}}
+          <th>Navn</th>
+          <th>Joules</th>
+        {{/each}}
+      </tr>
+    </thead>
+    <tbody>
+      {{#each tests.rows}}
+        <tr>
+          {{#each ../tests.headers}}
+            {{#with (lookup ../this this)}}
+              <td>{{name}}</td>
+              <td>{{value}}</td>
+            {{else}}
+              <td></td><td></td>
+            {{/with}}
+          {{/each}}
+        </tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>
+
+<h2>All Tests</h2>
 <table class="tests">
   <thead>
     <tr>
