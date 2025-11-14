@@ -67,7 +67,7 @@ pub fn router(state: Arc<AppState>) -> Router<AppState> {
         .route("/results/plans", get(get_results_plans))
         .route("/results/tests/{slug}", get(get_test_result))
         .route("/results/plans/{slug}", get(get_plan_result))
-        .route("/result/{slug}/data", get(get_raw_data))
+        .route("/results/{slug}/data", get(get_raw_data))
         .with_state(state)
 }
 
