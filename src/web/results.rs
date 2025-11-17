@@ -52,13 +52,23 @@ struct RawData {
 #[derive(Serialize, Debug, Clone)]
 struct TestCell {
     name: String,
-    value: Option<f64>,
+    value: String,
+    raw_value: Option<f64>,
 }
 
 #[derive(Serialize)]
 struct TestsTable {
     headers: Vec<String>,
     rows: Vec<HashMap<String, TestCell>>,
+}
+
+#[derive(Debug)]
+struct Row {
+    test_type: String,
+    test_name: String,
+    start_time: PrimitiveDateTime,
+    joules: Option<String>,
+    cpu_avg: Option<f64>,
 }
 
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
@@ -195,16 +205,21 @@ async fn get_plan_result(
         }
     };
 
-    let rows = match sqlx::query!(
+    let rows: Vec<Row> = match sqlx::query_as!(
+        Row,
         r#"
         SELECT 
             t.name AS test_type,
             ts.name AS test_name,
             ts.summary ->> 'joules' AS joules,
-            ts.start_time
+            ts.start_time,
+            AVG(m.value) AS cpu_avg
         FROM test_sessions ts
         JOIN tests t ON ts.ref_test_id = t.id
+        LEFT JOIN measurements m
+            ON m.session_id = ts.id AND m.key = 'cpu'
         WHERE ts.plan_session_id = $1
+        GROUP BY t.name, ts.name, ts.summary, ts.start_time
         ORDER BY ts.start_time ASC
         "#,
         plan.id
@@ -222,100 +237,23 @@ async fn get_plan_result(
         }
     };
 
-    let mut grouped: HashMap<String, Vec<TestCell>> = HashMap::new();
-    let mut first_seen: HashMap<String, PrimitiveDateTime> = HashMap::new();
+    let joules_table = build_tests_table(
+        &rows,
+        |r: &Row| r.joules.as_ref().and_then(|v| v.parse::<f64>().ok()),
+        |r: &Row| r.test_type.clone(),
+        |r: &Row| r.test_name.clone(),
+        |r: &Row| r.start_time,
+        "J",
+    );
 
-    for row in rows {
-        let test_type = row.test_type;
-        let value = row.joules.as_ref().and_then(|v| v.parse::<f64>().ok());
-        let cell = TestCell {
-            name: row.test_name,
-            value,
-        };
-
-        grouped.entry(test_type.clone()).or_default().push(cell);
-
-        first_seen
-            .entry(test_type.clone())
-            .or_insert(row.start_time);
-    }
-
-    let mut headers: Vec<(String, PrimitiveDateTime)> = first_seen.into_iter().collect();
-    headers.sort_by_key(|(_, time)| *time);
-    let headers: Vec<String> = headers.into_iter().map(|(name, _)| name).collect();
-
-    let max_len = grouped.values().map(|v| v.len()).max().unwrap_or(0);
-    let mut table_rows: Vec<HashMap<String, TestCell>> = Vec::new();
-
-    for i in 0..max_len {
-        let mut row: HashMap<String, TestCell> = HashMap::new();
-        for header in &headers {
-            if let Some(cell_list) = grouped.get(header) {
-                if let Some(cell) = cell_list.get(i) {
-                    row.insert(header.clone(), cell.clone());
-                }
-            }
-        }
-        table_rows.push(row);
-    }
-
-    let mut avg_row: HashMap<String, TestCell> = HashMap::new();
-    let mut median_row: HashMap<String, TestCell> = HashMap::new();
-    let mut stddev_row: HashMap<String, TestCell> = HashMap::new();
-
-    for header in &headers {
-        let mut values: Vec<f64> = grouped
-            .get(header)
-            .unwrap_or(&vec![])
-            .iter()
-            .filter_map(|c| c.value)
-            .collect();
-
-        if values.is_empty() {
-            continue;
-        }
-
-        let avg = mean(&values).map(round2);
-        let med = median(&mut values).map(round2);
-        let std = stddev(&values);
-        let std_percent = match (std, avg) {
-            (Some(s), Some(m)) if m != 0.0 => Some(round2((s / m) * 100.0)),
-            _ => None,
-        };
-
-        avg_row.insert(
-            header.clone(),
-            TestCell {
-                name: "Gennemsnit".into(),
-                value: avg,
-            },
-        );
-        median_row.insert(
-            header.clone(),
-            TestCell {
-                name: "Median".into(),
-                value: med,
-            },
-        );
-        stddev_row.insert(
-            header.clone(),
-            TestCell {
-                name: "Std. afvigelse (%)".into(),
-                value: std_percent,
-            },
-        );
-    }
-
-    let mut table_rows_with_stats = Vec::new();
-    table_rows_with_stats.push(avg_row);
-    table_rows_with_stats.push(median_row);
-    table_rows_with_stats.push(stddev_row);
-    table_rows_with_stats.extend(table_rows);
-
-    let tests_table = TestsTable {
-        headers,
-        rows: table_rows_with_stats,
-    };
+    let cpu_table = build_tests_table(
+        &rows,
+        |r: &Row| r.cpu_avg.map(round2),
+        |r: &Row| r.test_type.clone(),
+        |r: &Row| r.test_name.clone(),
+        |r: &Row| r.start_time,
+        "%",
+    );
 
     let results: Vec<ResultOverview> = match sqlx::query_as::<_, ResultOverview>(
         "SELECT * FROM results_overview where plan_session_id = $1 ORDER BY start_ts DESC",
@@ -337,7 +275,20 @@ async fn get_plan_result(
     render_with_layout(
         &state.hb,
         "result_plan_details",
-        &json!({ "results": results, "name": plan.name, "tests": tests_table }),
+        &json!({
+            "name": plan.name,
+            "results": results,
+            "tables": &json!([
+                    &json!({
+                        "data": joules_table,
+                        "name" : "Joules"
+                    }),
+                    &json!({
+                        "data": cpu_table,
+                        "name" : "CPU %"
+                    }),
+                ])
+        }),
         "Resultater",
     )
 }
@@ -493,4 +444,121 @@ fn stddev(values: &[f64]) -> Option<f64> {
 
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+fn build_tests_table<F, G, H, T>(
+    rows: &[Row],
+    value_fn: F,
+    group_by_fn: G,
+    name_fn: H,
+    time_fn: T,
+    unit: &str,
+) -> TestsTable
+where
+    F: Fn(&Row) -> Option<f64>,
+    G: Fn(&Row) -> String,
+    H: Fn(&Row) -> String,
+    T: Fn(&Row) -> PrimitiveDateTime,
+{
+    let mut grouped: HashMap<String, Vec<TestCell>> = HashMap::new();
+    let mut first_seen: HashMap<String, PrimitiveDateTime> = HashMap::new();
+
+    for row in rows {
+        let test_type = group_by_fn(row);
+        let cell = TestCell {
+            name: name_fn(row),
+            raw_value: value_fn(row),
+            value: value_fn(row)
+                .map(|v| format!("{:.2} {}", v, unit))
+                .unwrap_or_else(|| "-".to_string()),
+        };
+        grouped.entry(test_type.clone()).or_default().push(cell);
+        first_seen.entry(test_type.clone()).or_insert(time_fn(row));
+    }
+
+    let mut headers: Vec<(String, PrimitiveDateTime)> = first_seen.into_iter().collect();
+    headers.sort_by_key(|(_, time)| *time);
+    let headers: Vec<String> = headers.into_iter().map(|(name, _)| name).collect();
+
+    let max_len = grouped.values().map(|v| v.len()).max().unwrap_or(0);
+    let mut table_rows: Vec<HashMap<String, TestCell>> = Vec::new();
+
+    for i in 0..max_len {
+        let mut row_map: HashMap<String, TestCell> = HashMap::new();
+        for header in &headers {
+            if let Some(cell_list) = grouped.get(header) {
+                if let Some(cell) = cell_list.get(i) {
+                    row_map.insert(header.clone(), cell.clone());
+                }
+            }
+        }
+        table_rows.push(row_map);
+    }
+
+    let mut avg_row: HashMap<String, TestCell> = HashMap::new();
+    let mut median_row: HashMap<String, TestCell> = HashMap::new();
+    let mut stddev_row: HashMap<String, TestCell> = HashMap::new();
+
+    for header in &headers {
+        let mut values: Vec<f64> = grouped
+            .get(header)
+            .unwrap_or(&vec![])
+            .iter()
+            .filter_map(|c| c.raw_value)
+            .collect();
+
+        if values.is_empty() {
+            continue;
+        }
+
+        let avg = mean(&values).map(round2);
+        let med = median(&mut values).map(round2);
+        let std = stddev(&values);
+        let std_percent = match (std, avg) {
+            (Some(s), Some(m)) if m != 0.0 => Some(round2((s / m) * 100.0)),
+            _ => None,
+        };
+
+        avg_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Gennemsnit".into(),
+                raw_value: None,
+                value: avg
+                    .map(|v| format!("{:.2} {}", v, unit))
+                    .unwrap_or_else(|| "-".to_string()),
+            },
+        );
+        median_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Median".into(),
+                raw_value: None,
+                value: med
+                    .map(|v| format!("{:.2} {}", v, unit))
+                    .unwrap_or_else(|| "-".to_string()),
+            },
+        );
+        stddev_row.insert(
+            header.clone(),
+            TestCell {
+                name: "Std. afvigelse (%)".into(),
+                raw_value: None,
+                value: std_percent
+                    .map(|v| format!("{:.2} %", v))
+                    .unwrap_or_else(|| "-".to_string()),
+            },
+        );
+    }
+
+    let mut table_rows_with_stats = Vec::new();
+    table_rows_with_stats.push(avg_row);
+    table_rows_with_stats.push(median_row);
+    table_rows_with_stats.push(stddev_row);
+    table_rows_with_stats.extend(table_rows);
+
+    TestsTable {
+        headers,
+        rows: table_rows_with_stats,
+    }
 }

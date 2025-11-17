@@ -1,24 +1,25 @@
 <h1>{{name}}</h1>
 
+{{#each tables}}
 <div class="table-wrapper">
   <table class="tests diff">
     <thead>
       <tr>
-        {{#each tests.headers}}
+        {{#each data.headers}}
           <th colspan="2" style="text-align: center;">{{this}}</th>
         {{/each}}
       </tr>
       <tr>
-        {{#each tests.headers}}
+        {{#each data.headers}}
           <th>Navn</th>
-          <th>Joules</th>
+          <th>{{../name}}</th>
         {{/each}}
       </tr>
     </thead>
     <tbody>
-      {{#each tests.rows}}
+      {{#each data.rows}}
         <tr>
-          {{#each ../tests.headers}}
+          {{#each ../data.headers}}
             {{#with (lookup ../this this)}}
               <td>{{name}}</td>
               <td>{{value}}</td>
@@ -31,8 +32,9 @@
     </tbody>
   </table>
 </div>
+{{/each}}
 
-<h2>All Tests</h2>
+<h2>Alle Tests</h2>
 <table class="tests">
   <thead>
     <tr>
