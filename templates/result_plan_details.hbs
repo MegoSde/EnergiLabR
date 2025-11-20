@@ -1,6 +1,7 @@
 <h1>{{name}}</h1>
 
 {{#each tables}}
+<h2>{{name}}</h2>
 <div class="table-wrapper">
   <table class="tests diff">
     <thead>
@@ -12,7 +13,7 @@
       <tr>
         {{#each data.headers}}
           <th>Navn</th>
-          <th>{{../name}}</th>
+          <th>{{../column}}</th>
         {{/each}}
       </tr>
     </thead>

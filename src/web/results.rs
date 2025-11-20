@@ -67,8 +67,10 @@ struct Row {
     test_type: String,
     test_name: String,
     start_time: PrimitiveDateTime,
-    joules: Option<String>,
+    joules: Option<f64>,
     cpu_avg: Option<f64>,
+    work_joules: Option<f64>,
+    work_cpu_avg: Option<f64>,
 }
 
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
@@ -161,7 +163,45 @@ async fn get_test_result(
 
     let graph_data = test.graph_data.unwrap_or_else(|| json!([]));
 
-    let states = match sqlx::query_as::<_, States>("SELECT ts.id, ts.name, to_char(ts.start_time, 'YYYY-MM-DD HH24:MI:SS') AS start_time, to_char(ts.end_time - ts.start_time, 'HH24:MI:SS') AS duration_hms, ROUND(SUM(CASE WHEN m.key = 'joules' THEN m.value ELSE 0 END)::NUMERIC, 2)::FLOAT8 AS joules, ROUND(AVG(CASE WHEN m.key = 'apower' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_watt, ROUND(AVG(CASE WHEN m.key = 'cpu' THEN m.value END)::NUMERIC, 1)::FLOAT8 AS avg_cpu FROM test_states ts LEFT JOIN measurements m ON m.session_id = ts.session_id AND m.timestamp BETWEEN ts.start_time AND ts.end_time AND m.key IN ('joules', 'apower', 'cpu') WHERE ts.session_id = $1 GROUP BY ts.id ORDER BY id asc").bind(test.id).fetch_all(&state.db).await {
+    let states = match sqlx::query_as::<_, States>(
+        "WITH state_intervals AS (
+                SELECT
+                    id,
+                    session_id,
+                    name,
+                    start_time,
+                    -- End time is the start of the next state or far future for the last state
+                    COALESCE(
+                        LEAD(start_time) OVER (PARTITION BY session_id ORDER BY start_time),
+                        (SELECT MAX(timestamp) FROM measurements WHERE session_id = $1)
+                    ) AS end_time
+                FROM test_states
+                WHERE session_id = $1
+            )
+            SELECT
+                si.id,
+                si.name,
+                to_char(si.start_time, 'YYYY-MM-DD HH24:MI:SS') AS start_time,
+                to_char(si.end_time - si.start_time, 'HH24:MI:SS') AS duration_hms,
+
+                ROUND(SUM(m.value) FILTER (WHERE m.key = 'joules')::NUMERIC, 2)::FLOAT8 AS joules,
+                ROUND(AVG(m.value) FILTER (WHERE m.key = 'apower')::NUMERIC, 1)::FLOAT8 AS avg_watt,
+                ROUND(AVG(m.value) FILTER (WHERE m.key = 'cpu')::NUMERIC, 1)::FLOAT8 AS avg_cpu
+
+            FROM state_intervals si
+            LEFT JOIN measurements m
+                ON m.session_id = si.session_id
+            AND m.key IN ('joules', 'apower', 'cpu')
+            AND m.timestamp >= si.start_time
+            AND m.timestamp < si.end_time
+
+            GROUP BY si.id, si.name, si.start_time, si.end_time
+            ORDER BY si.id ASC;",
+    )
+    .bind(test.id)
+    .fetch_all(&state.db)
+    .await
+    {
         Ok(data) => data,
         Err(e) => {
             return (
@@ -208,19 +248,60 @@ async fn get_plan_result(
     let rows: Vec<Row> = match sqlx::query_as!(
         Row,
         r#"
-        SELECT 
+        WITH state_intervals AS (
+            SELECT
+                id,
+                session_id,
+                name,
+                start_time,
+                COALESCE(
+                    LEAD(start_time) OVER (PARTITION BY session_id ORDER BY start_time),
+                    '9999-12-31'::timestamp
+                ) AS end_time
+            FROM test_states
+            WHERE session_id IN (
+                SELECT id FROM test_sessions WHERE plan_session_id = $1
+            )
+        )
+        SELECT
             t.name AS test_type,
             ts.name AS test_name,
-            ts.summary ->> 'joules' AS joules,
             ts.start_time,
-            AVG(m.value) AS cpu_avg
+
+            SUM(m.value) FILTER (WHERE m.key = 'joules' 
+                                AND m.timestamp >= si.start_time 
+                                AND m.timestamp < si.end_time) AS joules,
+
+            AVG(m.value) FILTER (WHERE m.key = 'cpu' 
+                                AND m.timestamp >= si.start_time 
+                                AND m.timestamp < si.end_time) AS cpu_avg,
+
+            SUM(m.value) FILTER (WHERE m.key = 'joules' 
+                                AND LOWER(si.name) = 'work'
+                                AND m.timestamp >= si.start_time 
+                                AND m.timestamp < si.end_time) AS work_joules,
+
+            AVG(m.value) FILTER (WHERE m.key = 'cpu' 
+                                AND LOWER(si.name) = 'work'
+                                AND m.timestamp >= si.start_time 
+                                AND m.timestamp < si.end_time) AS work_cpu_avg
+
         FROM test_sessions ts
-        JOIN tests t ON ts.ref_test_id = t.id
+        JOIN tests t 
+            ON ts.ref_test_id = t.id
+
+        LEFT JOIN state_intervals si
+            ON si.session_id = ts.id
+
         LEFT JOIN measurements m
-            ON m.session_id = ts.id AND m.key = 'cpu'
+            ON m.session_id = ts.id
+        AND m.key IN ('joules', 'cpu')
+        AND m.timestamp >= si.start_time
+        AND m.timestamp < si.end_time
+
         WHERE ts.plan_session_id = $1
-        GROUP BY t.name, ts.name, ts.summary, ts.start_time
-        ORDER BY ts.start_time ASC
+        GROUP BY t.name, ts.name, ts.start_time
+        ORDER BY ts.start_time ASC;
         "#,
         plan.id
     )
@@ -237,9 +318,13 @@ async fn get_plan_result(
         }
     };
 
+    let has_work_data = rows
+        .iter()
+        .any(|r| r.work_joules.is_some() || r.work_cpu_avg.is_some());
+
     let joules_table = build_tests_table(
         &rows,
-        |r: &Row| r.joules.as_ref().and_then(|v| v.parse::<f64>().ok()),
+        |r: &Row| r.joules,
         |r: &Row| r.test_type.clone(),
         |r: &Row| r.test_name.clone(),
         |r: &Row| r.start_time,
@@ -254,6 +339,44 @@ async fn get_plan_result(
         |r: &Row| r.start_time,
         "%",
     );
+
+    let work_joules_table = if has_work_data {
+        Some(build_tests_table(
+            &rows,
+            |r: &Row| r.work_joules,
+            |r: &Row| r.test_type.clone(),
+            |r: &Row| r.test_name.clone(),
+            |r: &Row| r.start_time,
+            "J",
+        ))
+    } else {
+        None
+    };
+
+    let work_cpu_table = if has_work_data {
+        Some(build_tests_table(
+            &rows,
+            |r: &Row| r.work_cpu_avg.map(round2),
+            |r: &Row| r.test_type.clone(),
+            |r: &Row| r.test_name.clone(),
+            |r: &Row| r.start_time,
+            "%",
+        ))
+    } else {
+        None
+    };
+
+    let mut tables = vec![
+        json!({"data": joules_table, "name": "Total Joules", "column": "Joules"}),
+        json!({"data": cpu_table, "name": "Total CPU %", "column": "CPU %"}),
+    ];
+
+    if let Some(work_joules) = work_joules_table {
+        tables.push(json!({"data": work_joules, "name": "Work State Joules", "column": "Joules"}));
+    }
+    if let Some(work_cpu) = work_cpu_table {
+        tables.push(json!({"data": work_cpu, "name": "Work State CPU %", "column": "CPU %"}));
+    }
 
     let results: Vec<ResultOverview> = match sqlx::query_as::<_, ResultOverview>(
         "SELECT * FROM results_overview where plan_session_id = $1 ORDER BY start_ts DESC",
@@ -278,16 +401,7 @@ async fn get_plan_result(
         &json!({
             "name": plan.name,
             "results": results,
-            "tables": &json!([
-                    &json!({
-                        "data": joules_table,
-                        "name" : "Joules"
-                    }),
-                    &json!({
-                        "data": cpu_table,
-                        "name" : "CPU %"
-                    }),
-                ])
+            "tables": tables,
         }),
         "Resultater",
     )

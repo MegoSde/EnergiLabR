@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH state_intervals AS (\n            SELECT\n                id,\n                session_id,\n                name,\n                start_time,\n                COALESCE(\n                    LEAD(start_time) OVER (PARTITION BY session_id ORDER BY start_time),\n                    '9999-12-31'::timestamp\n                ) AS end_time\n            FROM test_states\n            WHERE session_id IN (\n                SELECT id FROM test_sessions WHERE plan_session_id = $1\n            )\n        )\n        SELECT\n            t.name AS test_type,\n            ts.name AS test_name,\n            ts.start_time,\n\n            SUM(m.value) FILTER (WHERE m.key = 'joules' \n                                AND m.timestamp >= si.start_time \n                                AND m.timestamp < si.end_time) AS joules,\n\n            AVG(m.value) FILTER (WHERE m.key = 'cpu' \n                                AND m.timestamp >= si.start_time \n                                AND m.timestamp < si.end_time) AS cpu_avg,\n\n            SUM(m.value) FILTER (WHERE m.key = 'joules' \n                                AND LOWER(si.name) = 'work'\n                                AND m.timestamp >= si.start_time \n                                AND m.timestamp < si.end_time) AS work_joules,\n\n            AVG(m.value) FILTER (WHERE m.key = 'cpu' \n                                AND LOWER(si.name) = 'work'\n                                AND m.timestamp >= si.start_time \n                                AND m.timestamp < si.end_time) AS work_cpu_avg\n\n        FROM test_sessions ts\n        JOIN tests t \n            ON ts.ref_test_id = t.id\n\n        LEFT JOIN state_intervals si\n            ON si.session_id = ts.id\n\n        LEFT JOIN measurements m\n            ON m.session_id = ts.id\n        AND m.key IN ('joules', 'cpu')\n        AND m.timestamp >= si.start_time\n        AND m.timestamp < si.end_time\n\n        WHERE ts.plan_session_id = $1\n        GROUP BY t.name, ts.name, ts.start_time\n        ORDER BY ts.start_time ASC;\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "test_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "test_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "start_time",
+        "type_info": "Timestamp"
+      },
+      {
+        "ordinal": 3,
+        "name": "joules",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "cpu_avg",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 5,
+        "name": "work_joules",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 6,
+        "name": "work_cpu_avg",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "514891443a6ded3695879d8b2d239364875323dec13ea0fd14b966e99918bab6"
+}
