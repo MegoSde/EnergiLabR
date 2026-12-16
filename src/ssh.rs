@@ -1,5 +1,5 @@
 use russh::Error as RusshError;
-use russh::keys::*;
+use russh::keys::PublicKeyOrCertificate;
 use russh::*;
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ impl client::Handler for Client {
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &ssh_key::PublicKey,
+        _server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         Ok(true)
     }

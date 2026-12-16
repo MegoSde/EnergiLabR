@@ -1,0 +1,6 @@
+-- Serialize schema initialization within this database.
+SELECT pg_advisory_xact_lock(hashtext('energilabr schema bootstrap'));
+SELECT to_regclass('public.test_sessions') IS NULL AS needs_init \gset
+\if :needs_init
+    \ir init.sql
+\endif

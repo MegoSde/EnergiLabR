@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v cargo-audit >/dev/null 2>&1; then
+    echo 'cargo-audit is required. Install it with: cargo install --locked cargo-audit' >&2
+    exit 1
+fi
+
+# Keep RustSec's Git checkout separate from the index used by this hook.
+audit_lockfile() (
+    mapfile -t git_vars < <(git rev-parse --local-env-vars)
+    unset "${git_vars[@]}"
+    cargo audit --file -
+)
+
+status=0
+for lockfile in Cargo.lock wasm/livedata/Cargo.lock; do
+    echo "Auditing staged $lockfile"
+    if ! git show ":$lockfile" | audit_lockfile; then
+        status=1
+    fi
+done
+
+if ! ./scripts/semgrep-check.sh; then
+    status=1
+fi
+
+exit "$status"
