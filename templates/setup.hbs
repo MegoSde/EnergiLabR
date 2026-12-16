@@ -5,10 +5,10 @@
         <thead><tr><th>Navn</th><th>Type</th><th>ip</th><th>Handling</th></thead>
         <tbody>
         {{#each devices}}
-            <tr><td>{{name}}</td><td>{{device_type}}</td><td>{{ip}}<td><a href="/setup/{{slug}}">[ Redigér ]</a></td>
+            <tr data-device-name="{{name}}"><td>{{name}}</td><td>{{device_type}}</td><td>{{ip}}<td><a href="/setup/{{slug}}">[ Redigér ]</a></td>
         {{/each}}
         {{#each servers}}
-            <tr><td>{{name}}</td><td>Server</td><td>{{ip}}<td><a href="/setup/server/{{slug}}">[ Redigér ]</a></td>
+            <tr><td>{{name}}</td><td>SUT</td><td>{{ip}}<td><a href="/setup/server/{{slug}}">[ Redigér ]</a></td>
         {{/each}}
         </tbody>
     </table>
@@ -23,8 +23,33 @@
             {{#each device_types}}
             <option value="{{this}}">{{this}}</option>
             {{/each}}
-            <option value="server">Server</option>
+            <option value="server">SUT (System under test)</option>
         </select>
         <button type="submit">Tilføj</button>
     </form>
+    <script>
+      const deviceType = document.getElementById("type");
+      const deviceName = document.getElementById("name");
+      let suggestedName = "";
+
+      function suggestDeviceName() {
+        if (deviceName.value.trim() && deviceName.value !== suggestedName) return;
+        if (deviceType.value !== "sut-cpu-net") {
+          if (suggestedName) deviceName.value = "";
+          suggestedName = "";
+          return;
+        }
+        const names = new Set(Array.from(document.querySelectorAll("[data-device-name]"),
+          row => row.dataset.deviceName));
+        const base = "CPU/net-måler";
+        suggestedName = base;
+        for (let number = 2; names.has(suggestedName); number++) {
+          suggestedName = `${base} ${number}`;
+        }
+        deviceName.value = suggestedName;
+      }
+
+      deviceType.addEventListener("change", suggestDeviceName);
+      suggestDeviceName();
+    </script>
 </section>

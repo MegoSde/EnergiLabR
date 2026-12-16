@@ -114,9 +114,16 @@ pub async fn run_server(
         .route("/setup/new", post(handle_new_device))
         .route("/setup/{slug}", get(setup_detail_page))
         .route("/setup/{slug}", post(update_device))
+        .route("/setup/{slug}/interfaces", post(setup::cpu_net_interfaces))
         .route("/setup/server/{slug}", get(setup_server_detail_page))
         .route("/setup/server/{slug}", post(update_server))
         .route("/setup/server/{slug}/check", get(check_connection))
+        .route(
+            "/setup/server/{slug}/ssh-key",
+            axum::routing::put(setup::upload_ssh_key)
+                .delete(setup::delete_ssh_key)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::ssh::MAX_KEY_BYTES)),
+        )
         .merge(state::router(state.clone().into()))
         .merge(results::router(state.clone().into()))
         .merge(tests::router(state.clone().into()))

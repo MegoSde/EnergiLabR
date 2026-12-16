@@ -30,4 +30,4 @@ Cargo.lock.bk
 
 # PostgreSQL data directory
 /postgres/data/
-
+/.energilab-ssh/

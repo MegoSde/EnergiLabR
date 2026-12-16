@@ -51,7 +51,8 @@ RUN set -eu; \
     /opt/wasm-pack/bin/wasm-pack build --target web --out-dir ../../pkg/livedata -- --locked
 
 # Let the non-root runtime read assets regardless of the host checkout's umask.
-RUN chmod -R a+rX /app/templates /app/pkg /app/public
+RUN chmod -R a+rX /app/templates /app/pkg /app/public && \
+    mkdir -p /app/ssh-key-volume/keys && chmod 0700 /app/ssh-key-volume/keys
 
 FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:38a6bba8619abdfe8e2c907c3aad46e711088a07773fa56288b1664b9555a3b7
 
@@ -65,6 +66,7 @@ COPY --from=builder /app/runtime-lib/ ./lib/
 COPY --from=builder /app/templates ./templates
 COPY --from=builder /app/pkg ./pkg
 COPY --from=builder /app/public ./public
+COPY --from=builder --chown=65532:65532 /app/ssh-key-volume/ /var/lib/energilabr/
 
 EXPOSE 3000
 

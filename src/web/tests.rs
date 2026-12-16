@@ -16,8 +16,10 @@ use slug::slugify;
 use sqlx::Error;
 use tokio::{sync::oneshot, task};
 
+use super::setup::connect_sut;
+
 use crate::{
-    ssh::{Client, ConnectError, connect},
+    ssh::Client,
     web::{AppState, StateAction, StreamCommand},
 };
 
@@ -99,6 +101,9 @@ async fn create_plan(
 ) -> impl IntoResponse {
     let db = &state.db;
     let name = form.get("name").cloned().unwrap_or_default();
+    if name.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "Planen skal have et navn.").into_response();
+    }
     let slug = slugify(&name);
     match sqlx::query!(
         r#"
@@ -221,34 +226,9 @@ async fn run_plan(
             .into_response();
     }
 
-    let row = sqlx::query!(
-        r#"
-        SELECT ip, port, username, password
-        FROM server_config
-        where slug = $1
-        "#,
-        body
-    )
-    .fetch_one(&state.db)
-    .await
-    .expect("Fejl ved hentning af server");
-
-    let username = row.username.unwrap_or_else(|| "root".to_string());
-    let password = row.password.unwrap_or_default();
-    let ip = row.ip.unwrap_or_default();
-    let port = row.port as u16;
-
-    let session = match connect(username, password, ip, port).await {
+    let session = match connect_sut(&state.db, &body).await {
         Ok(session) => Arc::new(session),
-        Err(ConnectError::InvalidCredentials) => {
-            return format!("Forkert username eller password").into_response();
-        }
-        Err(ConnectError::ConnectionFailed(e)) => {
-            return format!("Forbindelsen fejlede: {}", e).into_response();
-        }
-        Err(ConnectError::AuthFailed(e)) => {
-            return format!("Auth fejlede: {}", e).into_response();
-        }
+        Err(error) => return error.into_response(),
     };
 
     let plan_session_name = format!("{}: {}", plan.name, Local::now().format("%d-%m-%Y %H:%M"));
@@ -369,6 +349,9 @@ async fn create_test(
 ) -> impl IntoResponse {
     let db = &state.db;
     let name = form.get("name").cloned().unwrap_or_default();
+    if name.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "Testen skal have et navn.").into_response();
+    }
     let slug = slugify(&name);
     match sqlx::query!(
         r#"
@@ -466,34 +449,9 @@ async fn run_test(
         }
     };
 
-    let row = sqlx::query!(
-        r#"
-        SELECT ip, port, username, password
-        FROM server_config
-        where slug = $1
-        "#,
-        body
-    )
-    .fetch_one(&state.db)
-    .await
-    .expect("Fejl ved hentning af server");
-
-    let username = row.username.unwrap_or_else(|| "root".to_string());
-    let password = row.password.unwrap_or_default();
-    let ip = row.ip.unwrap_or_default();
-    let port = row.port as u16;
-
-    let session = match connect(username, password, ip, port).await {
+    let session = match connect_sut(&state.db, &body).await {
         Ok(session) => Arc::new(session),
-        Err(ConnectError::InvalidCredentials) => {
-            return format!("Forkert username eller password").into_response();
-        }
-        Err(ConnectError::ConnectionFailed(e)) => {
-            return format!("Forbindelsen fejlede: {}", e).into_response();
-        }
-        Err(ConnectError::AuthFailed(e)) => {
-            return format!("Auth fejlede: {}", e).into_response();
-        }
+        Err(error) => return error.into_response(),
     };
 
     let name = opgave.name.clone();

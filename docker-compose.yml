@@ -41,9 +41,13 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgres://energilab:energilab123@db:5432/energidata
+      SSH_KEY_DIR: /var/lib/energilabr/keys
+    volumes:
+      - ssh-keys:/var/lib/energilabr
     depends_on:
       db-init:
         condition: service_completed_successfully
 
 volumes:
   postgres18-data:
+  ssh-keys:

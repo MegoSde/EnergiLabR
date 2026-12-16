@@ -26,13 +26,13 @@
 <h2>Opret ny plan</h2>
 <form action="/plans/new" method="post">
   <label for="name">Navn:</label>
-  <input type="text" name="name" id="name">
+  <input type="text" name="name" id="name" required pattern=".*[^\p{White_Space}].*" title="Indtast et navn med mindst ét tegn, der ikke er blanktegn.">
   <button>Opret</button>
 </form>
 
 <div id="model" class="model" style="display: none;" onclick="ToggleModel()">
   <div class="model-content" onclick="event.stopPropagation()">
-    <h2>Vælg server til udførsel af plan</h2>
+    <h2>Vælg SUT til udførsel af plan</h2>
     <select name="server" id="server-select">
       {{#each servers}}
       <option value="{{this.slug}}">{{this.name}}</option>

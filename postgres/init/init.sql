@@ -18,13 +18,13 @@ CREATE TABLE IF NOT EXISTS public.server_config (
   slug text NOT NULL UNIQUE,
   ip text NULL,
   port integer NOT NULL DEFAULT 22,
-  username text NULL,
-  password text NULL
+  username text NULL
 );
 
 CREATE TABLE IF NOT EXISTS public.tests (
   id serial PRIMARY KEY,
   name text NOT NULL UNIQUE,
+  CONSTRAINT tests_name_not_blank CHECK (name ~ U&'[^\0009-\000D\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'),
   slug text NOT NULL UNIQUE,
   data jsonb DEFAULT '[{"data": "Idle", "type": 1}, {"data": "5", "type": 2}, {"data": "Warmup", "type": 1}, {"data": "5", "type": 2}, {"data": "Work", "type": 1}, {"data": "5", "type": 2}, {"data": "Cooldown", "type": 1}, {"data": "5", "type": 2}]'::jsonb NOT NULL
 );
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.tests (
 CREATE TABLE IF NOT EXISTS public.plans (
   id serial PRIMARY KEY,
   name text NOT NULL UNIQUE,
+  CONSTRAINT plans_name_not_blank CHECK (name ~ U&'[^\0009-\000D\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'),
   slug text NOT NULL UNIQUE,
   data jsonb DEFAULT '[]'::jsonb NOT NULL
 );

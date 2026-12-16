@@ -19,6 +19,7 @@ futures-util = { version = "0.3.34", features = ["sink"]}
 tracing = "0.1"
 once_cell = "1.21.4"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlx-toml", "tls-rustls-ring-webpki", "postgres", "time", "chrono"] }
+tempfile = "3.27"
 time = "0.3"
 dotenvy = "0.15"
 slug = "0.1.6"

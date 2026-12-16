@@ -7,3 +7,4 @@ Cargo.lock.bk
 /wasm/**/target/
 *.env
 /postgres/data/
+/.energilab-ssh/

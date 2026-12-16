@@ -1,15 +1,68 @@
 <section>
     <a href="/setup" class="back-button">← Tilbage</a>
 
-    <form method="post" class="device-form">
+    <form method="post" class="device-form" id="cpu-net-form" data-discovery-url="/setup/{{slug}}/interfaces">
         <label for="name">Navn:</label>
         <input type="text" id="name" name="name" value="{{name}}" required>
 
         <label for="ip">IP-adresse:</label>
         <input type="text" id="ip" name="ip" value="{{ip}}" required>
 
+        <button type="button" id="check-monitor">Tjek forbindelse og hent interfaces</button>
+        <p id="monitor-status" role="status"></p>
+
+        <label for="interface">Netværksinterface:</label>
+        <select id="interface" name="interface" required>
+            <option value="">Vælg et interface</option>
+            {{#if interface}}<option value="{{interface}}" selected>{{interface}}</option>{{/if}}
+        </select>
+
         <button type="submit" class="cta-button">Gem ændringer</button>
     </form>
+    <script>
+      const cpuNetForm = document.getElementById("cpu-net-form");
+      const address = cpuNetForm.elements.ip;
+      const interfaces = cpuNetForm.elements.interface;
+      const connectionStatus = document.getElementById("monitor-status");
+      const checkMonitor = document.getElementById("check-monitor");
+
+      function resetInterfaces() {
+        interfaces.replaceChildren(new Option("Vælg et interface", ""));
+      }
+
+      address.addEventListener("input", () => {
+        resetInterfaces();
+        connectionStatus.textContent = "";
+      });
+
+      checkMonitor.addEventListener("click", async () => {
+        if (!address.reportValidity()) return;
+        const checkedAddress = address.value;
+        const selected = interfaces.value;
+        checkMonitor.disabled = true;
+        connectionStatus.textContent = "Tester forbindelsen…";
+        try {
+          const response = await fetch(cpuNetForm.dataset.discoveryUrl, {
+            method: "POST",
+            body: new URLSearchParams({ ip: checkedAddress }),
+          });
+          if (address.value !== checkedAddress) return;
+          resetInterfaces();
+          if (!response.ok) {
+            connectionStatus.textContent = await response.text();
+            return;
+          }
+          for (const name of await response.json()) {
+            interfaces.add(new Option(name, name, false, name === selected));
+          }
+          connectionStatus.textContent = "Forbindelsen virker. Vælg et interface.";
+        } catch {
+          connectionStatus.textContent = "Kunne ikke teste forbindelsen.";
+        } finally {
+          checkMonitor.disabled = false;
+        }
+      });
+    </script>
 </section>
 
 

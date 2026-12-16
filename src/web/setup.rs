@@ -2,10 +2,11 @@
 use super::{AppState, NewDeviceForm, StreamCommand};
 use crate::db::DeviceConfig;
 use crate::measurement::{get_handler_for, get_registered_device_types};
-use crate::ssh::{ConnectError, connect};
+use crate::ssh;
 use axum::{
+    body::Bytes,
     extract::{Form, Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Redirect},
 };
 use serde_json::json;
@@ -41,20 +42,16 @@ pub async fn setup_page(State(state): State<AppState>) -> impl IntoResponse {
 
     let device_types = get_registered_device_types();
 
-    let servers = sqlx::query!("select * from server_config")
-        .fetch_all(db)
-        .await
-        .expect("Kunne ikke hente servers");
+    let servers = sqlx::query_as::<_, (String, String, Option<String>)>(
+        "SELECT name, slug, ip FROM server_config",
+    )
+    .fetch_all(db)
+    .await
+    .expect("Kunne ikke hente SUT");
 
     let server_list: Vec<_> = servers
-        .iter()
-        .map(|s| {
-            json!({
-                "name": s.name,
-                "slug": s.slug,
-                "ip": s.ip,
-            })
-        })
+        .into_iter()
+        .map(|(name, slug, ip)| json!({"name": name, "slug": slug, "ip": ip}))
         .collect();
 
     let context =
@@ -165,6 +162,11 @@ pub async fn setup_detail_page(
             let (template_name, context) =
                 web.render_edit_page(&row.name, &row.ip.as_deref().unwrap_or(""), &row.setup);
 
+            let mut context = context;
+            if row.device_type == CPU_NET_DEVICE {
+                context["slug"] = json!(slug);
+            }
+
             let body = match hb.render(template_name, &context) {
                 Ok(b) => b,
                 Err(e) => {
@@ -199,6 +201,32 @@ pub async fn setup_detail_page(
     }
 }
 
+const CPU_NET_DEVICE: &str = "sut-cpu-net";
+
+async fn device_type(db: &sqlx::PgPool, slug: &str) -> Result<String, (StatusCode, &'static str)> {
+    sqlx::query_scalar("SELECT device_type FROM device_config WHERE slug = $1")
+        .bind(slug)
+        .fetch_optional(db)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke hente måleren."))?
+        .ok_or((StatusCode::NOT_FOUND, "Måleren findes ikke."))
+}
+
+pub async fn cpu_net_interfaces(
+    Path(slug): Path<String>,
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Result<axum::Json<Vec<String>>, (StatusCode, &'static str)> {
+    if device_type(&state.db, &slug).await? != CPU_NET_DEVICE {
+        return Err((StatusCode::BAD_REQUEST, "Enheden er ikke en CPU/net-måler."));
+    }
+    let ip = form.get("ip").map(String::as_str).unwrap_or_default();
+    crate::measurement::cpu_net_measurement::available_interfaces(ip)
+        .await
+        .map(axum::Json)
+        .map_err(|message| (StatusCode::UNPROCESSABLE_ENTITY, message))
+}
+
 pub async fn update_device(
     Path(slug): Path<String>,
     State(state): State<AppState>,
@@ -210,22 +238,49 @@ pub async fn update_device(
     let ip = form.get("ip").cloned().unwrap_or_default();
     let new_slug = slugify(&name);
 
-    let result = sqlx::query!(
-        r#"
+    let kind = match device_type(db, &slug).await {
+        Ok(kind) => kind,
+        Err(error) => return error.into_response(),
+    };
+    let result = if kind == CPU_NET_DEVICE {
+        let interface = form.get("interface").map(String::as_str).unwrap_or_default();
+        if new_slug.is_empty() || interface.is_empty() {
+            return (StatusCode::BAD_REQUEST, "Angiv et navn og vælg et netværksinterface.").into_response();
+        }
+        if let Err(message) = crate::measurement::cpu_net_measurement::verify_interface(&ip, interface).await {
+            return (StatusCode::UNPROCESSABLE_ENTITY, message).into_response();
+        }
+        sqlx::query(
+            "UPDATE device_config SET name = $1, ip = $2, slug = $3,
+             setup = setup || jsonb_build_object('interface', $4::text)
+             WHERE slug = $5 AND device_type = $6",
+        )
+        .bind(name)
+        .bind(ip.trim())
+        .bind(&new_slug)
+        .bind(interface)
+        .bind(&slug)
+        .bind(CPU_NET_DEVICE)
+        .execute(db)
+        .await
+    } else {
+        sqlx::query!(
+            r#"
         UPDATE device_config
         SET name = $1, ip = $2, slug = $3
         WHERE slug = $4
         "#,
-        name,
-        ip,
-        new_slug,
-        slug
-    )
-    .execute(db)
-    .await;
+            name,
+            ip,
+            new_slug,
+            slug
+        )
+        .execute(db)
+        .await
+    };
 
     match result {
-        Ok(_) => {
+        Ok(result) if result.rows_affected() != 0 => {
             let _ = state.stream_tx.send(StreamCommand::ReloadDevices);
             if new_slug != slug {
                 Redirect::to(&format!("/setup/{}", new_slug)).into_response()
@@ -234,6 +289,7 @@ pub async fn update_device(
                     .into_response()
             }
         }
+        Ok(_) => (StatusCode::NOT_FOUND, "Måleren findes ikke.").into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Kunne ikke opdatere: {}", e),
@@ -248,20 +304,19 @@ pub async fn setup_server_detail_page(
 ) -> impl IntoResponse {
     let db = &state.db;
     let hb = &state.hb;
-    let row = sqlx::query!(
-        r#"
-        SELECT id, name, slug, ip, port, username, password
-        FROM server_config
-        WHERE slug = $1
-        "#,
-        slug
-    )
-    .fetch_optional(db)
-    .await;
+    let row = find_sut(db, &slug).await;
 
     match row {
         Ok(Some(row)) => {
-            let body = match hb.render("edit_server", &json!({"name": row.name, "ip": row.ip, "port": row.port, "username": row.username, "password": row.password, "slug": row.slug})) {
+            let context = json!({
+                "name": row.name,
+                "ip": row.ip,
+                "port": row.port,
+                "username": row.username,
+                "has_key": ssh::key_exists(row.id),
+                "slug": row.slug,
+            });
+            let body = match hb.render("edit_server", &context) {
                 Ok(b) => b,
                 Err(e) => {
                     return (
@@ -273,7 +328,7 @@ pub async fn setup_server_detail_page(
             };
 
             let layout_ctx = json!({
-                "title": format!("Redigér server: {}", row.name),
+                "title": format!("Redigér SUT: {}", row.name),
                 "body": body
             });
 
@@ -309,87 +364,119 @@ pub async fn update_server(
         .and_then(|p| p.parse::<i32>().ok())
         .unwrap_or_default();
     let username = form.get("username").cloned().unwrap_or_default();
-    let password = form.get("password").cloned().unwrap_or_default();
     let new_slug = slugify(&name);
 
-    let result = sqlx::query!(
-        r#"
-        UPDATE server_config
-        SET name = $1, ip = $2, slug = $3, port = $4, username = $5, password = $6
-        WHERE slug = $7
-        "#,
-        name,
-        ip,
-        new_slug,
-        port,
-        username,
-        password,
-        slug
+    if new_slug.is_empty()
+        || ip.trim().is_empty()
+        || username.trim().is_empty()
+        || !(1..=65535).contains(&port)
+    {
+        return (StatusCode::BAD_REQUEST, "Angiv navn, adresse, brugernavn og en gyldig SSH-port.").into_response();
+    }
+    let result = sqlx::query(
+        "UPDATE server_config SET name = $1, ip = $2, slug = $3, port = $4, username = $5 WHERE slug = $6"
     )
+    .bind(name)
+    .bind(ip.trim())
+    .bind(&new_slug)
+    .bind(port)
+    .bind(username.trim())
+    .bind(&slug)
     .execute(db)
     .await;
 
     match result {
-        Ok(_) => {
-            if new_slug != slug {
-                Redirect::to(&format!("/setup/server/{}", new_slug)).into_response()
-            } else {
-                Html("<p>Ændringer gemt. <a href=\"/setup\">Tilbage til oversigt</a></p>")
-                    .into_response()
-            }
+        Ok(result) if result.rows_affected() != 0 => {
+            Redirect::to(&format!("/setup/server/{new_slug}")).into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Kunne ikke opdatere: {}", e),
-        )
-            .into_response(),
+        Ok(_) => (StatusCode::NOT_FOUND, "SUT findes ikke.").into_response(),
+        Err(e) => {
+            eprintln!("Kunne ikke gemme SUT: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke gemme SUT.").into_response()
+        }
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct Sut {
+    id: i32,
+    name: String,
+    slug: String,
+    ip: Option<String>,
+    port: i32,
+    username: Option<String>,
+}
+
+async fn find_sut(db: &sqlx::PgPool, slug: &str) -> Result<Option<Sut>, sqlx::Error> {
+    sqlx::query_as("SELECT id, name, slug, ip, port, username FROM server_config WHERE slug = $1")
+        .bind(slug)
+        .fetch_optional(db)
+        .await
+}
+
+type SutError = (StatusCode, &'static str);
+
+async fn require_sut(db: &sqlx::PgPool, slug: &str) -> Result<Sut, SutError> {
+    find_sut(db, slug)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke hente SUT."))?
+        .ok_or((StatusCode::NOT_FOUND, "SUT findes ikke."))
+}
+
+pub(super) async fn connect_sut(
+    db: &sqlx::PgPool,
+    slug: &str,
+) -> Result<russh::client::Handle<ssh::Client>, SutError> {
+    let sut = require_sut(db, slug).await?;
+    let (Some(host), Some(username), Ok(port)) = (sut.ip, sut.username, u16::try_from(sut.port)) else {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "Udfyld SSH-indstillinger for SUT."));
+    };
+    if host.trim().is_empty() || username.trim().is_empty() || port == 0 {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "Udfyld SSH-indstillinger for SUT."));
+    }
+    ssh::connect(sut.id, &username, &host, port)
+        .await
+        .map_err(|message| (StatusCode::UNPROCESSABLE_ENTITY, message))
 }
 
 pub async fn check_connection(
     Path(slug): Path<String>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    let db = &state.db;
-    let row = sqlx::query!(
-        r#"
-        SELECT ip, port, username, password
-        FROM server_config
-        WHERE slug = $1
-        "#,
-        slug
-    )
-    .fetch_optional(db)
-    .await;
-
-    match row {
-        Ok(Some(row)) => {
-            let username = row.username.unwrap_or_else(|| "root".to_string());
-            let password = row.password.unwrap_or_default();
-            let ip = row.ip.unwrap_or_default();
-            let port = row.port as u16;
-
-            match connect(username, password, ip, port).await {
-                Ok(session) => session,
-                Err(ConnectError::InvalidCredentials) => {
-                    return format!("Forkert username eller password").into_response();
-                }
-                Err(ConnectError::ConnectionFailed(e)) => {
-                    return format!("Forbindelsen fejlede: {}", e).into_response();
-                }
-                Err(ConnectError::AuthFailed(e)) => {
-                    return format!("Auth fejlede: {}", e).into_response();
-                }
-            };
-
-            Html("Forbindelse")
-        }
-        .into_response(),
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            format!("Ingen enhed med slug: {}", slug),
-        )
-            .into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("DB-fejl: {}", e)).into_response(),
+    match connect_sut(&state.db, &slug).await {
+        Ok(_) => "SSH-forbindelsen virker.".into_response(),
+        Err(error) => error.into_response(),
     }
+}
+
+pub async fn upload_ssh_key(
+    Path(slug): Path<String>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    key: Bytes,
+) -> Result<StatusCode, SutError> {
+    if headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok())
+        != Some("application/octet-stream")
+    {
+        return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, "Vælg en privat SSH-nøglefil."));
+    }
+    let sut = require_sut(&state.db, &slug).await?;
+    match ssh::store_key(sut.id, &key) {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Err((
+            StatusCode::BAD_REQUEST,
+            "Vælg en privat Ed25519-nøgle uden adgangsfrase.",
+        )),
+        Err(_) => Err((StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke gemme SSH-nøglen.")),
+    }
+}
+
+pub async fn delete_ssh_key(
+    Path(slug): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, SutError> {
+    let sut = require_sut(&state.db, &slug).await?;
+    ssh::remove_key(sut.id)
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke fjerne SSH-nøglen."))?;
+    Ok(StatusCode::NO_CONTENT)
 }

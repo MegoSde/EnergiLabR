@@ -9,15 +9,53 @@
         <input type="text" id="ip" name="ip" value="{{ip}}" required>
 
         <label for="port">Port:</label>
-        <input type="number" id="port" name="port" value="{{port}}" required>
+        <input type="number" id="port" name="port" min="1" max="65535" value="{{port}}" required>
 
-        <label for="username">Username:</label>
+        <label for="username">SSH-brugernavn:</label>
         <input type="text" id="username" name="username" value="{{username}}" required>
-
-        <label for="password">Password:</label>
-        <input type="password" id="password" name="password" value="{{password}}" required>
 
         <button type="submit" class="cta-button">Gem ændringer</button>
     </form>
-    <a href="/setup/server/{{slug}}/check" class="tjek">Tjek Forbindelse</a>
+    <h2>SSH-forbindelse</h2>
+    <p>{{#if has_key}}SSH-nøgle er registreret.{{else}}Ingen SSH-nøgle er registreret.{{/if}}</p>
+    <form id="ssh-key-form" data-url="/setup/server/{{slug}}/ssh-key">
+        <label for="ssh-key">Privat Ed25519-nøgle uden adgangsfrase</label>
+        <input type="file" id="ssh-key" required>
+        <button type="submit" class="cta-button">{{#if has_key}}Erstat nøgle{{else}}Upload nøgle{{/if}}</button>
+        {{#if has_key}}<button type="button" id="remove-ssh-key">Fjern nøgle</button>{{/if}}
+    </form>
+    <p id="ssh-key-status" role="status"></p>
+    <a href="/setup/server/{{slug}}/check" class="tjek">Tjek forbindelse</a>
+
+    <script>
+      const keyForm = document.getElementById("ssh-key-form");
+      const keyStatus = document.getElementById("ssh-key-status");
+
+      async function changeKey(options) {
+        try {
+          const response = await fetch(keyForm.dataset.url, options);
+          if (!response.ok) {
+            keyStatus.textContent = await response.text();
+            return;
+          }
+          window.location.reload();
+        } catch {
+          keyStatus.textContent = "Kunne ikke kontakte EnergiLabR.";
+        }
+      }
+
+      keyForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const file = document.getElementById("ssh-key").files[0];
+        if (file) {
+          changeKey({ method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: file });
+        }
+      });
+
+      document.getElementById("remove-ssh-key")?.addEventListener("click", () => {
+        if (window.confirm("Vil du fjerne SSH-nøglen til denne SUT?")) {
+          changeKey({ method: "DELETE" });
+        }
+      });
+    </script>
 </section>
