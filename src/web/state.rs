@@ -1,5 +1,5 @@
 // src/web/state.rs
-use crate::web::{AppState, StreamCommand};
+use crate::web::{AppState, StreamCommand, form_message};
 use axum::{
     Router,
     extract::{Form, State},
@@ -10,7 +10,7 @@ use axum::{
 use handlebars::Handlebars;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::sync::oneshot;
 
 #[derive(Serialize)]
@@ -91,6 +91,15 @@ async fn post_state(
         }
     };
 
+    let _permit = if matches!(action, StateAction::StartTest) {
+        match state.run_slot.try_acquire() {
+            Ok(permit) => Some(permit),
+            Err(_) => return form_message(&state, StatusCode::CONFLICT, "Kørslen kunne ikke starte", "Der er allerede en test eller plan i gang.", "/state"),
+        }
+    } else {
+        None
+    };
+
     let cmd = StreamCommand::UpdateState {
         action,
         name: form.name.clone(),
@@ -102,11 +111,10 @@ async fn post_state(
 
     let status = match state.stream_tx.send(cmd) {
         Err(_) => Err("Kunne ikke sende kommando".into()),
-        Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
-            Ok(Ok(Ok(()))) => Ok("Ændring gennemført".into()),
-            Ok(Ok(Err(e))) => Err(format!("Fejl: {}", e)),
-            Ok(Err(_recv_err)) => Err("Fejl: Kanal modtagelse fejlede".into()),
-            Err(_timeout) => Err("Timeout: Intet svar fra måletråd".into()),
+        Ok(_) => match rx.await {
+            Ok(Ok(())) => Ok("Ændring gennemført".into()),
+            Ok(Err(e)) => Err(format!("Fejl: {}", e)),
+            Err(_recv_err) => Err("Fejl: Kanal modtagelse fejlede".into()),
         },
     };
 

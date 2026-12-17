@@ -16,7 +16,7 @@ use slug::slugify;
 use sqlx::Error;
 use tokio::{sync::oneshot, task};
 
-use super::setup::connect_sut;
+use super::{form_message, setup::connect_sut};
 
 use crate::{
     ssh::Client,
@@ -46,14 +46,46 @@ struct TestBlock {
 pub fn router(state: Arc<AppState>) -> Router<AppState> {
     Router::new()
         .route("/tests", get(get_tests))
+        .route("/runs/status", get(run_status))
         .route("/tests/new", post(create_test))
         .route("/test/{slug}", get(get_test).post(save_test))
+        .route("/test/{slug}/rename", post(rename_test))
         .route("/test/{slug}/run", post(run_test))
         .route("/plans", get(get_plans))
         .route("/plans/new", post(create_plan))
         .route("/plan/{slug}", get(get_plan).post(save_plan))
         .route("/plan/{slug}/run", post(run_plan))
         .with_state(state)
+}
+
+const RUN_BUSY: &str = "Der er allerede en test eller plan i gang.";
+
+async fn has_active_session(state: &AppState) -> Result<bool, (StatusCode, &'static str)> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM test_sessions WHERE end_time IS NULL)")
+        .fetch_one(&state.db)
+        .await
+        .map_err(|error| {
+            eprintln!("Kunne ikke kontrollere aktiv kørsel: {error}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke kontrollere kørslens status.")
+        })
+}
+
+async fn reserve_run(
+    state: &AppState,
+) -> Result<tokio::sync::OwnedSemaphorePermit, (StatusCode, &'static str)> {
+    let permit = state.run_slot.clone().try_acquire_owned()
+        .map_err(|_| (StatusCode::CONFLICT, RUN_BUSY))?;
+    if has_active_session(state).await? {
+        return Err((StatusCode::CONFLICT, RUN_BUSY));
+    }
+    Ok(permit)
+}
+
+async fn run_status(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, (StatusCode, &'static str)> {
+    let busy = state.run_slot.available_permits() == 0 || has_active_session(&state).await?;
+    Ok(Json(json!({ "busy": busy })))
 }
 
 async fn get_plans(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -102,7 +134,7 @@ async fn create_plan(
     let db = &state.db;
     let name = form.get("name").cloned().unwrap_or_default();
     if name.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "Planen skal have et navn.").into_response();
+        return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke oprette planen", "Planen skal have et navn.", "/plans");
     }
     let slug = slugify(&name);
     match sqlx::query!(
@@ -119,7 +151,7 @@ async fn create_plan(
         Ok(_) => Redirect::to(&format!("/plan/{}", slug)).into_response(),
         Err(e) => {
             eprintln!("Fejl ved oprettelse af plan: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke oprette plan").into_response()
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke oprette planen", "Prøv igen fra oversigten.", "/plans")
         }
     }
 }
@@ -167,7 +199,7 @@ async fn get_plan(
     render_with_layout(
         &state.hb,
         "edit_plan",
-        &json!({"data": plan.data.to_string(), "slug": slug, "tests": tests}),
+        &json!({"data": plan.data.to_string(), "slug": slug, "name": plan.name, "tests": tests}),
         format!("Redigér plan: {}", plan.name).as_str(),
     )
 }
@@ -195,6 +227,11 @@ async fn run_plan(
     State(state): State<Arc<AppState>>,
     body: String,
 ) -> impl IntoResponse {
+    let permit = match reserve_run(&state).await {
+        Ok(permit) => permit,
+        Err(error) => return error.into_response(),
+    };
+
     let plan = match sqlx::query!("SELECT id, name, data FROM plans WHERE slug = $1", slug)
         .fetch_one(&state.db)
         .await
@@ -258,6 +295,7 @@ async fn run_plan(
     };
 
     task::spawn(async move {
+        let _permit = permit;
         let mut counters: HashMap<String, usize> = HashMap::new();
 
         for item in items {
@@ -284,7 +322,7 @@ async fn run_plan(
                 .and_modify(|c| *c += 1)
                 .or_insert(1);
 
-            run(
+            if let Err(error) = run(
                 opgave.id,
                 Some(plan_session_id),
                 format!(
@@ -297,11 +335,14 @@ async fn run_plan(
                 session.clone(),
                 state.clone(),
             )
-            .await
+            .await {
+                eprintln!("Planen blev afbrudt: {error}");
+                break;
+            }
         }
     });
 
-    (StatusCode::OK, format!("Planen {} kører nu", plan.name)).into_response()
+    (StatusCode::OK, format!("Start af planen {} er sat i gang.", plan.name)).into_response()
 }
 
 async fn get_tests(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -350,7 +391,7 @@ async fn create_test(
     let db = &state.db;
     let name = form.get("name").cloned().unwrap_or_default();
     if name.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "Testen skal have et navn.").into_response();
+        return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke oprette testen", "Testen skal have et navn.", "/tests");
     }
     let slug = slugify(&name);
     match sqlx::query!(
@@ -367,7 +408,39 @@ async fn create_test(
         Ok(_) => Redirect::to(&format!("/test/{}", slug)).into_response(),
         Err(e) => {
             eprintln!("Fejl ved oprettelse af test: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke oprette test").into_response()
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke oprette testen", "Prøv igen fra oversigten.", "/tests")
+        }
+    }
+}
+
+async fn rename_test(
+    Path(slug): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let name = form.get("name").map(|name| name.trim()).unwrap_or_default();
+    if name.is_empty() {
+        return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke omdøbe testen", "Testen skal have et navn.", "/tests");
+    }
+
+    // Plans refer to the stable slug, and recorded sessions refer to the test ID.
+    let result = sqlx::query("UPDATE tests SET name = $1 WHERE slug = $2")
+        .bind(name)
+        .bind(slug)
+        .execute(&state.db)
+        .await;
+
+    match result {
+        Ok(result) if result.rows_affected() == 0 => {
+            form_message(&state, StatusCode::NOT_FOUND, "Kunne ikke omdøbe testen", "Testen findes ikke.", "/tests")
+        }
+        Ok(_) => Redirect::to("/tests").into_response(),
+        Err(Error::Database(error)) if error.is_unique_violation() => {
+            form_message(&state, StatusCode::CONFLICT, "Kunne ikke omdøbe testen", "Der findes allerede en test med det navn.", "/tests")
+        }
+        Err(error) => {
+            eprintln!("Kunne ikke omdøbe test: {error}");
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke omdøbe testen", "Kunne ikke omdøbe testen.", "/tests")
         }
     }
 }
@@ -400,7 +473,7 @@ async fn get_test(
     render_with_layout(
         &state.hb,
         "edit_test",
-        &json!({"data": opgave.data.to_string(), "slug": slug}),
+        &json!({"data": opgave.data.to_string(), "slug": slug, "name": opgave.name}),
         format!("Redigér test: {}", opgave.name).as_str(),
     )
 }
@@ -428,6 +501,11 @@ async fn run_test(
     State(state): State<Arc<AppState>>,
     body: String,
 ) -> impl IntoResponse {
+    let permit = match reserve_run(&state).await {
+        Ok(permit) => permit,
+        Err(error) => return error.into_response(),
+    };
+
     let opgave = match sqlx::query!("SELECT id, name, data FROM tests WHERE slug = $1", slug)
         .fetch_one(&state.db)
         .await
@@ -457,7 +535,8 @@ async fn run_test(
     let name = opgave.name.clone();
 
     task::spawn(async move {
-        run(
+        let _permit = permit;
+        if let Err(error) = run(
             opgave.id,
             None,
             format!(
@@ -469,10 +548,12 @@ async fn run_test(
             session,
             state,
         )
-        .await;
+        .await {
+            eprintln!("Testen blev afbrudt: {error}");
+        }
     });
 
-    (StatusCode::OK, format!("Testen {} kører nu", name)).into_response()
+    (StatusCode::OK, format!("Start af testen {} er sat i gang.", name)).into_response()
 }
 
 fn render_with_layout<T: Serialize>(
@@ -514,101 +595,56 @@ async fn run(
     opgave_data: serde_json::Value,
     session: Arc<Handle<Client>>,
     state: Arc<AppState>,
-) {
-    let items: Vec<Block> = match serde_json::from_value(opgave_data) {
-        Ok(v) => v,
-        Err(e) => {
-            println!("Failed to parse JSON: {}", e);
-            return;
-        }
-    };
+) -> Result<(), String> {
+    let items: Vec<Block> = serde_json::from_value(opgave_data).map_err(|error| error.to_string())?;
+    let first = items.first().ok_or("Der er ingen trin at køre.")?;
+    let initial_state = (first.kind == 1).then(|| first.data.clone());
 
-    if items.is_empty() {
-        println!("Der er ingen blocks at køre");
-        return;
-    }
+    update_run_state(
+        &state,
+        StateAction::StartTest,
+        Some(opgave_name),
+        initial_state,
+        Some(test_id),
+        plan_id,
+    ).await?;
 
-    let first_item = items.first().unwrap();
-    let (tx, rx) = oneshot::channel();
-    let cmd = match first_item.kind == 1 {
-        true => StreamCommand::UpdateState {
-            action: StateAction::StartTest,
-            name: Some(opgave_name),
-            respond_to: tx,
-            initial_state_name: Some(first_item.data.clone()),
-            ref_test_id: Some(test_id),
-            plan_session_id: plan_id,
-        },
-        _ => StreamCommand::UpdateState {
-            action: StateAction::StartTest,
-            name: Some(opgave_name),
-            respond_to: tx,
-            initial_state_name: None,
-            ref_test_id: None,
-            plan_session_id: None,
-        },
-    };
+    let result = run_blocks(&state, &session, &items[usize::from(first.kind == 1)..]).await;
+    let stop = update_run_state(&state, StateAction::StopTest, None, None, None, None).await;
+    result.and(stop)
+}
 
-    match state.stream_tx.send(cmd) {
-        Err(_) => {
-            println!("Kunne ikke sende kommando");
-            return;
-        }
-        Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
-            Ok(Ok(Ok(()))) => {
-                println!("Ændring gennemført");
-            }
-            Ok(Ok(Err(e))) => {
-                println!("Fejl: {}", e);
-                return;
-            }
-            Ok(Err(_recv_err)) => {
-                println!("Fejl: Kanal modtagelse fejlede");
-                return;
-            }
-            Err(_timeout) => {
-                println!("Timeout: Intet svar fra måletråd");
-            }
-        },
-    };
+async fn update_run_state(
+    state: &AppState,
+    action: StateAction,
+    name: Option<String>,
+    initial_state_name: Option<String>,
+    ref_test_id: Option<i32>,
+    plan_session_id: Option<i32>,
+) -> Result<(), String> {
+    let (respond_to, response) = oneshot::channel();
+    state.stream_tx.send(StreamCommand::UpdateState {
+        action,
+        name,
+        respond_to,
+        initial_state_name,
+        ref_test_id,
+        plan_session_id,
+    }).map_err(|_| "Kunne ikke sende kommando til måletråden.")?;
+    response.await.map_err(|_| "Måletråden lukkede, før den svarede.")?
+}
 
-    let start_index = if first_item.kind == 1 { 1 } else { 0 };
-
-    for item in &items[start_index..] {
+async fn run_blocks(
+    state: &AppState,
+    session: &Handle<Client>,
+    items: &[Block],
+) -> Result<(), String> {
+    for item in items {
         match item.kind {
             1 => {
-                let (tx, rx) = oneshot::channel();
-                let cmd = StreamCommand::UpdateState {
-                    action: StateAction::ChangeState,
-                    name: Some(item.data.clone()),
-                    respond_to: tx,
-                    initial_state_name: None,
-                    ref_test_id: None,
-                    plan_session_id: None,
-                };
-
-                match state.stream_tx.send(cmd) {
-                    Err(_) => {
-                        println!("Kunne ikke sende kommando");
-                        return;
-                    }
-                    Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
-                        Ok(Ok(Ok(()))) => {
-                            println!("Ændring gennemført");
-                        }
-                        Ok(Ok(Err(e))) => {
-                            println!("Fejl: {}", e);
-                            return;
-                        }
-                        Ok(Err(_recv_err)) => {
-                            println!("Fejl: Kanal modtagelse fejlede");
-                            return;
-                        }
-                        Err(_timeout) => {
-                            println!("Timeout: Intet svar fra måletråd");
-                        }
-                    },
-                };
+                update_run_state(
+                    state, StateAction::ChangeState, Some(item.data.clone()), None, None, None,
+                ).await?;
             }
             2 => {
                 if let Ok(secs) = item.data.parse::<u64>() {
@@ -618,35 +654,21 @@ async fn run(
                 }
             }
             3 => {
-                for _ in 0..item
-                    .times
-                    .clone()
-                    .unwrap_or("1".to_string())
-                    .parse()
-                    .unwrap()
-                {
-                    let mut channel = match session.channel_open_session().await {
-                        Ok(c) => c,
-                        Err(e) => {
-                            println!("Fejl under åbning af kanal: {}", e);
-                            return;
-                        }
-                    };
-
-                    if let Err(e) = channel.exec(true, item.data.clone()).await {
-                        println!("Fejl under exec: {}", e);
-                        return;
-                    }
+                let repeats = item.times.as_deref().unwrap_or("1").parse::<u64>()
+                    .map_err(|_| "Ugyldigt antal gentagelser.")?;
+                for _ in 0..repeats {
+                    let mut channel = session.channel_open_session().await
+                        .map_err(|error| format!("Fejl under åbning af SSH-kanal: {error}"))?;
+                    channel.exec(true, item.data.clone()).await
+                        .map_err(|error| format!("Fejl under SSH-kommando: {error}"))?;
 
                     while let Some(msg) = channel.wait().await {
                         match msg {
                             russh::ChannelMsg::ExitStatus { exit_status } => {
                                 println!("Command exited with status: {}", exit_status);
                             }
-                            russh::ChannelMsg::Eof => {
-                                println!("Remote command completed (EOF)");
-                                break;
-                            }
+                            russh::ChannelMsg::Eof => {}
+                            russh::ChannelMsg::Close => break,
                             russh::ChannelMsg::Data { ref data } => {
                                 println!("stdout: {}", String::from_utf8_lossy(data));
                             }
@@ -664,37 +686,26 @@ async fn run(
         }
     }
 
-    let (tx, rx) = oneshot::channel();
-    let cmd = StreamCommand::UpdateState {
-        action: StateAction::StopTest,
-        name: Some(Local::now().to_string()),
-        respond_to: tx,
-        initial_state_name: None,
-        ref_test_id: None,
-        plan_session_id: None,
-    };
+    Ok(())
+}
 
-    match state.stream_tx.send(cmd) {
-        Err(_) => {
-            println!("Kunne ikke sende kommando");
-            return;
-        }
-        Ok(_) => match tokio::time::timeout(Duration::from_secs(1), rx).await {
-            Ok(Ok(Ok(()))) => {
-                println!("Ændring gennemført");
-            }
-            Ok(Ok(Err(e))) => {
-                println!("Fejl: {}", e);
-                return;
-            }
-            Ok(Err(_recv_err)) => {
-                println!("Fejl: Kanal modtagelse fejlede");
-                return;
-            }
-            Err(_timeout) => {
-                println!("Timeout: Intet svar fra måletråd");
-                return;
-            }
-        },
-    };
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::{Semaphore, mpsc};
+
+    #[tokio::test]
+    async fn test_and_plan_starts_reject_an_existing_reservation() {
+        let state = Arc::new(AppState {
+            db: sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap(),
+            run_slot: Arc::new(Semaphore::new(1)),
+            hb: Arc::new(Handlebars::new()),
+            stream_tx: mpsc::unbounded_channel().0,
+        });
+        let _reservation = state.run_slot.clone().try_acquire_owned().unwrap();
+        let test = run_test(Path("test".into()), State(state.clone()), "sut".into()).await;
+        let plan = run_plan(Path("plan".into()), State(state), "sut".into()).await;
+        assert_eq!(test.into_response().status(), StatusCode::CONFLICT);
+        assert_eq!(plan.into_response().status(), StatusCode::CONFLICT);
+    }
 }

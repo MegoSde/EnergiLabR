@@ -1,9 +1,9 @@
 use axum::{
-    Router,
+    Form, Router,
     extract::{Path, State},
     http::{StatusCode, header},
-    response::{Html, IntoResponse},
-    routing::get,
+    response::{Html, IntoResponse, Redirect},
+    routing::{get, post},
 };
 use handlebars::Handlebars;
 use serde::Serialize;
@@ -12,7 +12,7 @@ use sqlx::Error;
 use std::{collections::HashMap, sync::Arc, vec};
 use time::PrimitiveDateTime;
 
-use crate::web::AppState;
+use crate::web::{AppState, form_message};
 
 #[derive(Serialize, sqlx::FromRow)]
 struct ResultOverview {
@@ -59,6 +59,7 @@ struct TestCell {
 #[derive(Serialize)]
 struct TestsTable {
     headers: Vec<String>,
+    minimum_width_rem: usize,
     rows: Vec<HashMap<String, TestCell>>,
 }
 
@@ -78,6 +79,7 @@ pub fn router(state: Arc<AppState>) -> Router<AppState> {
         .route("/results/tests", get(get_results_tests))
         .route("/results/plans", get(get_results_plans))
         .route("/results/tests/{slug}", get(get_test_result))
+        .route("/results/tests/{slug}/delete", post(delete_test_result))
         .route("/results/plans/{slug}", get(get_plan_result))
         .route("/results/{slug}/data", get(get_raw_data))
         .with_state(state)
@@ -106,6 +108,34 @@ async fn get_results_tests(State(state): State<Arc<AppState>>) -> impl IntoRespo
         &json!({ "results": results }),
         "Resultater",
     )
+}
+
+async fn delete_test_result(
+    Path(slug): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if form.get("confirm").map(String::as_str) != Some("yes") {
+        return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke slette resultatet", "Bekræft sletningen først.", "/results/tests");
+    }
+
+    let result = sqlx::query(
+        "DELETE FROM test_sessions
+         WHERE slug = $1 AND plan_session_id IS NULL AND end_time IS NOT NULL",
+    )
+    .bind(slug)
+    .execute(&state.db)
+    .await;
+
+    match result {
+        Ok(result) if result.rows_affected() == 0 => form_message(&state, StatusCode::NOT_FOUND, "Kunne ikke slette resultatet",
+            "Der findes ingen afsluttet individuel kørsel, som kan slettes.", "/results/tests"),
+        Ok(_) => Redirect::to("/results/tests").into_response(),
+        Err(error) => {
+            eprintln!("Kunne ikke slette testresultat: {error}");
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke slette resultatet", "Prøv igen fra oversigten.", "/results/tests")
+        }
+    }
 }
 
 async fn get_results_plans(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -672,6 +702,7 @@ where
     table_rows_with_stats.extend(table_rows);
 
     TestsTable {
+        minimum_width_rem: headers.len() * 14,
         headers,
         rows: table_rows_with_stats,
     }

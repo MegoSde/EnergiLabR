@@ -1,3 +1,7 @@
+<div class="run-page-heading">
+  <h1>{{name}}</h1>
+</div>
+
 <div class="editor-wrapper">
   <div class="blocks">
     <button class="save-button" onclick="saveBlocks()">Save</button>
@@ -14,22 +18,18 @@
   let blocks = {{{data}}}
 
   const editor = document.getElementById("editor")
-  const offset = editor.getBoundingClientRect().top + 50
-  const width = 640
   let currentBlockDiv
-  let currentIndex = null
   let ghost
   let blockData
 
   for (const blockType of document.getElementsByClassName("select-block")) {
     blockType.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return
       const type = parseInt(blockType.dataset.type);
       blockData = { type };
 
       currentBlockDiv = CreateBlock(blockData, 0)
-      currentBlockDiv.style.position = "absolute"
-      currentBlockDiv.style.cursor = "grabbing"
-      currentBlockDiv.style.transform = `translate(${(e.pageX - editor.getBoundingClientRect().left - 352) / width * 100}%, ${Math.max(e.pageY - offset, 0)}%)`
+      beginDrag(currentBlockDiv, e)
     })
   }
 
@@ -77,6 +77,7 @@
       const input = document.createElement("input")
       input.type = "number"
       input.min = "1"
+      input.setAttribute("aria-label", "Antal gentagelser")
       input.defaultValue = block?.times ?? "1"
 
       input.addEventListener("pointerdown", (e) => {
@@ -109,50 +110,65 @@
         break;
     }
 
+    input.setAttribute("aria-label", p.textContent)
+
     div.addEventListener("pointerdown", (e) => {
-      currentIndex = Math.floor((e.pageY - (editor.getBoundingClientRect().top + window.scrollY + 32)) / 116)
-      blockData = blocks.splice(currentIndex, 1)[0]
-      let targetIndex = GetTargetIndex(e.pageY)
-      currentBlockDiv = div
-      if (targetIndex >= currentIndex) targetIndex++;
-      ghost.style.order = targetIndex * 2
-      ghost.style.display = "block"
-      div.style.position = "absolute"
-      div.style.cursor = "grabbing"
-      div.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
-      if (targetIndex >= currentIndex) targetIndex++;
+      if (e.button !== 0) return
+      blockData = blocks.splice(index, 1)[0]
+      beginDrag(div, e)
     })
     return div
   }
 
-  document.addEventListener("pointermove", (e) => {
-    if (!currentBlockDiv) return
-    if (e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right) {
-      currentBlockDiv.style.transform = `translate(${(e.pageX - editor.getBoundingClientRect().left - 352) / width * 100}%, ${Math.max(e.pageY - offset, 0)}%)`
-      ghost.style.display = "none"
-      return
-    }
-    currentBlockDiv.style.transform = `translateY(${Math.max(e.pageY - offset, 0)}%)`
-    let targetIndex = GetTargetIndex(e.pageY)
-    if (currentIndex != null && targetIndex >= currentIndex) targetIndex++;
-    ghost.style.order = targetIndex * 2
-    ghost.style.display = "block"
-  })
+  function beginDrag(div, event) {
+    currentBlockDiv = div
+    div.classList.add("dragging-block")
+    moveBlock(event)
+  }
 
-  document.addEventListener("pointerup", (e) => {
+  function isInsideEditor(event) {
+    const rect = editor.getBoundingClientRect()
+    return event.clientX >= rect.left && event.clientX <= rect.right
+  }
+
+  function blockRows() {
+    return Array.from(editor.querySelectorAll(".block:not(.ghost):not(.dragging-block)"))
+  }
+
+  function dropIndex(clientY, rows) {
+    const index = rows.findIndex((row) => {
+      const rect = row.getBoundingClientRect()
+      return clientY < rect.top + rect.height / 2
+    })
+    return index === -1 ? rows.length : index
+  }
+
+  function moveBlock(event) {
     if (!currentBlockDiv) return
-    currentBlockDiv = null
-    currentIndex = null
-    if (!(e.pageX < editor.getBoundingClientRect().left || e.pageX > editor.getBoundingClientRect().right)) {
-      let targetIndex = GetTargetIndex(e.pageY)
-      blocks.splice(targetIndex, 0, blockData)
+    const rect = editor.getBoundingClientRect()
+    currentBlockDiv.style.left = `${event.clientX - rect.left - 20}px`
+    currentBlockDiv.style.top = `${event.clientY - rect.top - 18}px`
+
+    ghost.style.display = "none"
+    if (!isInsideEditor(event)) return
+    const rows = blockRows()
+    const index = dropIndex(event.clientY, rows)
+    const next = rows[index]
+    const last = rows.at(-1)
+    ghost.style.order = next ? Number(next.style.order) - 1 : Number(last?.style.order ?? 0) + 1
+    ghost.style.display = "block"
+  }
+
+  document.addEventListener("pointermove", moveBlock)
+  document.addEventListener("pointerup", (event) => {
+    if (!currentBlockDiv) return
+    ghost.style.display = "none"
+    if (isInsideEditor(event)) {
+      blocks.splice(dropIndex(event.clientY, blockRows()), 0, blockData)
     }
+    currentBlockDiv = null
     ShowList()
   })
-
-  function GetTargetIndex(pageY) {
-    return Math.max(Math.min(Math.round((pageY - offset) / 116), blocks.length), 0)
-  }
 
   ShowList()
 

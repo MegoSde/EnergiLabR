@@ -1,9 +1,13 @@
 <h1>Resultater oversigt</h1>
 
-<div class="flex">
-  <a href="/results/plans" class="tab active">Planer</a>
-  <a href="/results/tests" class="tab" style="border-left: 0;">Individuelle Tests</a>
+<div class="results-filter">
+  <span id="results-filter-label">Filter</span>
+  <nav class="results-filter-options" aria-labelledby="results-filter-label" data-selection="plans">
+    <a href="/results/plans" aria-current="page">Planer</a>
+    <a href="/results/tests">Individuelle tests</a>
+  </nav>
 </div>
+<div class="table-wrapper">
 <table class="tests">
   <thead>
     <tr>
@@ -22,4 +26,5 @@
     {{/each}}
   </tbody>
 </table>
+</div>
 

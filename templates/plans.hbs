@@ -1,5 +1,14 @@
-<h1>Planer</h1>
+<div class="run-page-heading">
+  <h1>Planer</h1>
+  <form action="/plans/new" method="post" class="create-run-form">
+    <input type="text" name="name" id="name" placeholder="Navn på ny plan" aria-label="Navn på ny plan" required pattern=".*[^\p{White_Space}].*" title="Indtast et navn med mindst ét tegn, der ikke er blanktegn.">
+    <button type="submit" class="run-button table-action">Opret</button>
+  </form>
+</div>
 
+<p id="run-status" role="status" hidden></p>
+
+<div class="table-wrapper">
 <table class="tests">
   <thead>
     <tr>
@@ -16,57 +25,24 @@
           <a href="/plan/{{this.slug}}" class="button is-small is-link">Redigér</a>
         </td>
         <td>
-          <button class="run-button" onclick="ToggleModel('{{this.slug}}')">Udfør</button>
+          <button class="run-button" type="button" data-run-url="/plan/{{this.slug}}/run" disabled>Udfør</button>
         </td>
       </tr>
     {{/each}}
   </tbody>
 </table>
+</div>
 
-<h2>Opret ny plan</h2>
-<form action="/plans/new" method="post">
-  <label for="name">Navn:</label>
-  <input type="text" name="name" id="name" required pattern=".*[^\p{White_Space}].*" title="Indtast et navn med mindst ét tegn, der ikke er blanktegn.">
-  <button>Opret</button>
-</form>
-
-<div id="model" class="model" style="display: none;" onclick="ToggleModel()">
-  <div class="model-content" onclick="event.stopPropagation()">
+<div id="model" class="model" style="display: none;">
+  <div class="model-content">
     <h2>Vælg SUT til udførsel af plan</h2>
     <select name="server" id="server-select">
       {{#each servers}}
       <option value="{{this.slug}}">{{this.name}}</option>
       {{/each}}
     </select>
-    <button class="run-button" onclick="Run()">Udfør</button>
+    <button type="button" class="run-button" id="start-run" disabled>Udfør</button>
   </div>
 </div>
 
-<script>
-  const model = document.getElementById("model")
-  let planSlug
-  let serverId = document.getElementById("server-select").value
-
-  document.getElementById("server-select").addEventListener("change", (e) => {
-    serverId = e.target.value
-  })
-
-  function ToggleModel(slug) {
-    model.style.display = model.style.display == "none" ? "flex" : "none"
-    planSlug = slug
-  }
-
-  function Run() {
-    if (!planSlug && !serverId) return
-    fetch(`/plan/${planSlug}/run`, {
-      method: "POST",
-      body: serverId,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Request Failed");
-        return res.text();
-      })
-      .then((msg) => alert(msg))
-      .catch((err) => alert("Fejl: " + err.message));
-  }
-</script>
+<script src="/run-controls.js?v=2" defer></script>

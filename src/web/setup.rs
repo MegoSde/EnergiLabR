@@ -1,5 +1,5 @@
 // src/web/setup.rs
-use super::{AppState, NewDeviceForm, StreamCommand};
+use super::{AppState, NewDeviceForm, StreamCommand, form_message};
 use crate::db::DeviceConfig;
 use crate::measurement::{get_handler_for, get_registered_device_types};
 use crate::ssh;
@@ -95,11 +95,8 @@ pub async fn handle_new_device(
             Ok(_) => Redirect::to(&format!("/setup/server/{}", slug)).into_response(),
             Err(e) => {
                 eprintln!("Fejl ved indsættelse af device: {}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Kunne ikke oprette device",
-                )
-                    .into_response()
+                form_message(&state, StatusCode::INTERNAL_SERVER_ERROR,
+                    "Oprettelse mislykkedes", "Kunne ikke oprette enheden.", "/setup")
             }
         }
     } else {
@@ -121,11 +118,8 @@ pub async fn handle_new_device(
             }
             Err(e) => {
                 eprintln!("Fejl ved indsættelse af device: {}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Kunne ikke oprette device",
-                )
-                    .into_response()
+                form_message(&state, StatusCode::INTERNAL_SERVER_ERROR,
+                    "Oprettelse mislykkedes", "Kunne ikke oprette enheden.", "/setup")
             }
         }
     }
@@ -240,15 +234,15 @@ pub async fn update_device(
 
     let kind = match device_type(db, &slug).await {
         Ok(kind) => kind,
-        Err(error) => return error.into_response(),
+        Err((status, message)) => return form_message(&state, status, "Kunne ikke gemme måleren", message, "/setup"),
     };
     let result = if kind == CPU_NET_DEVICE {
         let interface = form.get("interface").map(String::as_str).unwrap_or_default();
         if new_slug.is_empty() || interface.is_empty() {
-            return (StatusCode::BAD_REQUEST, "Angiv et navn og vælg et netværksinterface.").into_response();
+            return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke gemme måleren", "Angiv et navn og vælg et netværksinterface.", &format!("/setup/{slug}"));
         }
         if let Err(message) = crate::measurement::cpu_net_measurement::verify_interface(&ip, interface).await {
-            return (StatusCode::UNPROCESSABLE_ENTITY, message).into_response();
+            return form_message(&state, StatusCode::UNPROCESSABLE_ENTITY, "Kunne ikke gemme måleren", message, &format!("/setup/{slug}"));
         }
         sqlx::query(
             "UPDATE device_config SET name = $1, ip = $2, slug = $3,
@@ -285,16 +279,17 @@ pub async fn update_device(
             if new_slug != slug {
                 Redirect::to(&format!("/setup/{}", new_slug)).into_response()
             } else {
-                Html("<p>Ændringer gemt. <a href=\"/setup\">Tilbage til oversigt</a></p>")
-                    .into_response()
+                form_message(&state, StatusCode::OK, "Måleren er gemt",
+                    "Ændringerne er gemt i opsætningen.", "/setup")
             }
         }
-        Ok(_) => (StatusCode::NOT_FOUND, "Måleren findes ikke.").into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Kunne ikke opdatere: {}", e),
-        )
-            .into_response(),
+        Ok(_) => form_message(&state, StatusCode::NOT_FOUND, "Måleren findes ikke",
+            "Find måleren i oversigten, og prøv igen.", "/setup"),
+        Err(error) => {
+            eprintln!("Kunne ikke opdatere måleren: {error}");
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke gemme måleren",
+                "Ændringerne blev ikke gemt.", &format!("/setup/{slug}"))
+        }
     }
 }
 
@@ -371,7 +366,7 @@ pub async fn update_server(
         || username.trim().is_empty()
         || !(1..=65535).contains(&port)
     {
-        return (StatusCode::BAD_REQUEST, "Angiv navn, adresse, brugernavn og en gyldig SSH-port.").into_response();
+        return form_message(&state, StatusCode::BAD_REQUEST, "Kunne ikke gemme SUT", "Angiv navn, adresse, brugernavn og en gyldig SSH-port.", &format!("/setup/server/{slug}"));
     }
     let result = sqlx::query(
         "UPDATE server_config SET name = $1, ip = $2, slug = $3, port = $4, username = $5 WHERE slug = $6"
@@ -389,10 +384,10 @@ pub async fn update_server(
         Ok(result) if result.rows_affected() != 0 => {
             Redirect::to(&format!("/setup/server/{new_slug}")).into_response()
         }
-        Ok(_) => (StatusCode::NOT_FOUND, "SUT findes ikke.").into_response(),
+        Ok(_) => form_message(&state, StatusCode::NOT_FOUND, "SUT findes ikke", "Find SUT’en i oversigten, og prøv igen.", "/setup"),
         Err(e) => {
             eprintln!("Kunne ikke gemme SUT: {e}");
-            (StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke gemme SUT.").into_response()
+            form_message(&state, StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke gemme SUT", "Ændringerne blev ikke gemt.", &format!("/setup/server/{slug}"))
         }
     }
 }
@@ -444,8 +439,10 @@ pub async fn check_connection(
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     match connect_sut(&state.db, &slug).await {
-        Ok(_) => "SSH-forbindelsen virker.".into_response(),
-        Err(error) => error.into_response(),
+        Ok(_) => form_message(&state, StatusCode::OK, "SSH-forbindelsen virker",
+            "EnergiLabR har logget ind på SUT’en.", &format!("/setup/server/{slug}")),
+        Err((status, message)) => form_message(&state, status, "SSH-forbindelsen fejlede",
+            message, &format!("/setup/server/{slug}")),
     }
 }
 

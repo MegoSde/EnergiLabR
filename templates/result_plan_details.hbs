@@ -3,11 +3,12 @@
 {{#each tables}}
 <h2>{{name}}</h2>
 <div class="table-wrapper">
-  <table class="tests diff">
+  <table class="tests diff" style="--comparison-min-width: {{data.minimum_width_rem}}rem">
+    {{#each data.headers}}<colgroup span="2"></colgroup>{{/each}}
     <thead>
       <tr>
         {{#each data.headers}}
-          <th colspan="2" style="text-align: center;">{{this}}</th>
+          <th scope="colgroup" colspan="2">{{this}}</th>
         {{/each}}
       </tr>
       <tr>
@@ -36,6 +37,7 @@
 {{/each}}
 
 <h2>Alle Tests</h2>
+<div class="table-wrapper">
 <table class="tests">
   <thead>
     <tr>
@@ -62,4 +64,4 @@
     {{/each}}
   </tbody>
 </table>
-
+</div>

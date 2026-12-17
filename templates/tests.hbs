@@ -1,5 +1,14 @@
-<h1>Tests</h1>
+<div class="run-page-heading">
+  <h1>Tests</h1>
+  <form action="/tests/new" method="post" class="create-run-form">
+    <input type="text" name="name" id="name" placeholder="Navn på ny test" aria-label="Navn på ny test" required pattern=".*[^\p{White_Space}].*" title="Indtast et navn med mindst ét tegn, der ikke er blanktegn.">
+    <button type="submit" class="run-button table-action">Opret</button>
+  </form>
+</div>
 
+<p id="run-status" role="status" hidden></p>
+
+<div class="table-wrapper">
 <table class="tests">
   <thead>
     <tr>
@@ -13,60 +22,64 @@
       <tr>
         <td>{{this.name}}</td>
         <td>
-          <a href="/test/{{this.slug}}" class="button is-small is-link">Redigér</a>
+          <div class="table-actions">
+            <a href="/test/{{this.slug}}" class="run-button table-action table-action--secondary">Redigér</a>
+            <button type="button" class="run-button table-action table-action--secondary"
+                    data-rename-url="/test/{{this.slug}}/rename" data-test-name="{{this.name}}"
+                    aria-haspopup="dialog">Omdøb</button>
+          </div>
         </td>
         <td>
-          <button class="run-button" onclick="ToggleModel('{{this.slug}}')">Udfør</button>
+          <button class="run-button table-action" type="button" data-run-url="/test/{{this.slug}}/run" disabled>Udfør</button>
         </td>
       </tr>
     {{/each}}
   </tbody>
 </table>
+</div>
 
-<h2>Opret ny test</h2>
-<form action="/tests/new" method="post">
-  <label for="name">Navn:</label>
-  <input type="text" name="name" id="name" required pattern=".*[^\p{White_Space}].*" title="Indtast et navn med mindst ét tegn, der ikke er blanktegn.">
-  <button>Opret</button>
-</form>
+<dialog id="rename-test-dialog" class="rename-test-dialog" aria-labelledby="rename-test-title">
+  <h2 id="rename-test-title">Omdøb test</h2>
+  <form method="post" id="rename-test-form">
+    <label for="rename-test-name">Nyt navn</label>
+    <input type="text" id="rename-test-name" name="name" required autofocus
+           pattern=".*[^\p{White_Space}].*">
+    <div class="table-actions">
+      <button type="button" id="cancel-test-rename" class="run-button table-action table-action--secondary">Annuller</button>
+      <button type="submit" class="run-button table-action">Gem navn</button>
+    </div>
+  </form>
+</dialog>
 
-<div id="model" class="model" style="display: none;" onclick="ToggleModel()">
-  <div class="model-content" onclick="event.stopPropagation()">
+<div id="model" class="model" style="display: none;">
+  <div class="model-content">
     <h2>Vælg SUT til udførsel af test</h2>
     <select name="server" id="server-select">
       {{#each servers}}
       <option value="{{this.slug}}">{{this.name}}</option>
       {{/each}}
     </select>
-    <button class="run-button" onclick="Run()">Udfør</button>
+    <button type="button" class="run-button" id="start-run" disabled>Udfør</button>
   </div>
 </div>
 
 <script>
-  const model = document.getElementById("model")
-  let testSlug
-  let serverId = document.getElementById("server-select").value
+  const renameDialog = document.getElementById("rename-test-dialog");
+  const renameForm = document.getElementById("rename-test-form");
+  const renameName = document.getElementById("rename-test-name");
 
-  document.getElementById("server-select").addEventListener("change", (e) => {
-    serverId = e.target.value
-  })
-
-  function ToggleModel(slug) {
-    model.style.display = model.style.display == "none" ? "flex" : "none"
-    testSlug = slug
+  for (const button of document.querySelectorAll("[data-rename-url]")) {
+    button.addEventListener("click", () => {
+      renameForm.action = button.dataset.renameUrl;
+      renameName.value = button.dataset.testName;
+      renameDialog.showModal();
+      renameName.select();
+    });
   }
 
-  function Run() {
-    if (!testSlug && !serverId) return
-    fetch(`/test/${testSlug}/run`, {
-      method: "POST",
-      body: serverId,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Request Failed");
-        return res.text();
-      })
-      .then((msg) => alert(msg))
-      .catch((err) => alert("Fejl: " + err.message));
-  }
+  document.getElementById("cancel-test-rename").addEventListener("click", () => {
+    renameDialog.close();
+  });
+
 </script>
+<script src="/run-controls.js?v=2" defer></script>

@@ -46,6 +46,7 @@ pub enum StreamCommand {
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    pub run_slot: Arc<tokio::sync::Semaphore>,
     pub hb: Arc<Handlebars<'static>>,
     pub stream_tx: tokio::sync::mpsc::UnboundedSender<StreamCommand>,
 }
@@ -88,6 +89,7 @@ pub async fn run_server(
     let handlebars = setup_handlebars();
     let state = AppState {
         db: pool,
+        run_slot: Arc::new(tokio::sync::Semaphore::new(1)),
         hb: handlebars.clone(),
         stream_tx,
     };
@@ -145,6 +147,26 @@ pub async fn run_server(
     axum::serve(listener, app.into_make_service()).await
 }
 
+fn form_message(
+    state: &AppState,
+    status: axum::http::StatusCode,
+    title: &str,
+    message: &str,
+    return_url: &str,
+) -> axum::response::Response {
+    let html = state.hb.render(
+        "form_message",
+        &serde_json::json!({ "title": title, "message": message, "return_url": return_url }),
+    ).and_then(|body| state.hb.render("layout", &serde_json::json!({ "title": title, "body": body })));
+    match html {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(error) => {
+            eprintln!("Kunne ikke vise formularsvar: {error}");
+            (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke vise siden.").into_response()
+        }
+    }
+}
+
 fn setup_handlebars() -> Arc<Handlebars<'static>> {
     let mut handlebars = Handlebars::new();
 
@@ -153,6 +175,7 @@ fn setup_handlebars() -> Arc<Handlebars<'static>> {
 
     handlebars.register_template_file("_inline_style", "./templates/_inline_style.hbs").unwrap();
     handlebars.register_template_file("layout", "./templates/layout.hbs").unwrap();
+    handlebars.register_template_file("form_message", "./templates/form_message.hbs").unwrap();
     handlebars.register_template_file("index", "./templates/index.hbs").unwrap();
     handlebars.register_template_file("live", "./templates/live.hbs").unwrap();
     handlebars.register_template_file("setup", "./templates/setup.hbs").unwrap();
