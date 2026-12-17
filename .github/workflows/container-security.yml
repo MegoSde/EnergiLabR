@@ -11,6 +11,7 @@ permissions:
 jobs:
   scan:
     name: Scan ${{ matrix.stage }} image
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -22,7 +23,7 @@ jobs:
             build_args: ''
     steps:
       - name: Check out source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
@@ -32,7 +33,7 @@ jobs:
           DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
         run: |
           if [ -z "$DHI_USERNAME" ] || [ -z "$DHI_TOKEN" ]; then
-            echo "::error::Configure DHI_USERNAME and DHI_TOKEN to pull the builder image."
+            echo "::error::Set DHI_USERNAME and DHI_TOKEN in Settings > Secrets and variables > Actions. For Dependabot runs, set the same names under Dependabot secrets."
             exit 1
           fi
           printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USERNAME" --password-stdin

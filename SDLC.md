@@ -24,12 +24,16 @@ cargo audit --file wasm/livedata/Cargo.lock
 ## Container image scanning
 
 The default build uses a digest-pinned DHI Rust builder and a non-root
-Distroless Debian 13 runtime without OpenSSL. CI needs the `DHI_USERNAME`
-and `DHI_TOKEN` repository secrets for pull access to `dhi.io`. GitHub does
-not expose those secrets to fork pull requests.
+Distroless Debian 13 runtime without OpenSSL. In the EnergiLabR repository,
+open **Settings → Secrets and variables → Actions** and add `DHI_USERNAME`
+(your Docker ID) and `DHI_TOKEN` (a Docker personal access token with Read
+permission) as repository secrets for pull access to `dhi.io`. For Dependabot
+runs, add the same names under **Settings → Secrets and variables → Dependabot**.
 
 The [Container security workflow](.github/workflows/container-security.yml)
-runs on pushes and pull requests and can also be started manually. It builds
+runs on pushes and same-repository pull requests and can also be started manually.
+Fork pull requests skip the scan because GitHub withholds the registry secrets.
+The workflow builds
 and scans the `builder` stage and the final runtime image separately. Trivy
 checks the packages it detects in each image against its vulnerability database.
 A HIGH or CRITICAL finding fails the corresponding CI job, including findings
