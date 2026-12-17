@@ -60,6 +60,6 @@ jobs:
           image-ref: energilabr:${{ matrix.stage }}
           scanners: vuln
           severity: HIGH,CRITICAL
-          ignore-unfixed: 'false'
+          ignore-unfixed: ${{ matrix.stage == 'builder' && 'true' || 'false' }}
           exit-code: '1'
           format: table

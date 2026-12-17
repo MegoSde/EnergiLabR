@@ -1,23 +1,19 @@
-ARG BUILDER_IMAGE=dhi.io/rust:1.100.1-debian13-dev@sha256:06be4341d4a9c1de48583af974a2860b63732a6a373292db8e0bf17c8b9e5d47
+ARG BUILDER_IMAGE=dhi.io/rust:1.100.1-debian13-dev@sha256:f8cf96c48018e084d51c62b88b3c341103a564fda3ffb4b84da4af970131d5dd
 FROM ${BUILDER_IMAGE} AS builder
 
 RUN apt-get update && \
-    apt-get install -y ca-certificates cmake protobuf-compiler && \
+    apt-get upgrade -y && \
+    apt-get install -y ca-certificates cmake protobuf-compiler binaryen && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY Cargo.toml Cargo.lock build.rs ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs
-RUN cargo fetch --locked
-
 COPY . .
-
-RUN cargo install wasm-pack --version 0.15.1 --locked --root /opt/wasm-pack
 
 ENV SQLX_OFFLINE=true
 
-RUN cargo build --release --locked
+RUN --mount=type=cache,id=energilabr-cargo,target=/var/cache/energilabr-cargo,sharing=locked \
+    CARGO_HOME=/var/cache/energilabr-cargo cargo build --release --locked
 
 # The minimal Distroless base does not supply GCC's unwind library.
 RUN set -eu; \
@@ -27,7 +23,8 @@ RUN set -eu; \
 
 WORKDIR /app/wasm/livedata
 # DHI ships a native Rust compiler without rustup or the browser WASM standard library.
-RUN set -eu; \
+RUN --mount=type=cache,id=energilabr-cargo,target=/var/cache/energilabr-cargo,sharing=locked \
+    set -eu; \
     if ! command -v rustup >/dev/null 2>&1; then \
         host="$(rustc -vV | sed -n 's/^host: //p')"; \
         version="$(rustc -vV | sed -n 's/^release: //p')"; \
@@ -47,8 +44,22 @@ RUN set -eu; \
             --target wasm32-unknown-unknown; \
         rm -rf "$install_dir"; \
         export PATH="$CARGO_HOME/bin:$PATH"; \
+    else \
+        rustup target add wasm32-unknown-unknown; \
     fi; \
-    /opt/wasm-pack/bin/wasm-pack build --target web --out-dir ../../pkg/livedata -- --locked
+    export CARGO_HOME=/var/cache/energilabr-cargo; \
+    bindgen_version="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\([^"]*\)"$/\1/p;}' Cargo.lock)"; \
+    test -n "$bindgen_version"; \
+    cargo install wasm-bindgen-cli --version "=$bindgen_version" --locked --bin wasm-bindgen --root /opt/wasm-bindgen; \
+    cargo build --release --locked --target wasm32-unknown-unknown --target-dir /app/wasm-target; \
+    out_dir=/app/pkg/livedata; \
+    mkdir -p "$out_dir"; \
+    /opt/wasm-bindgen/bin/wasm-bindgen --target web --out-dir "$out_dir" \
+        /app/wasm-target/wasm32-unknown-unknown/release/wasm_livedata.wasm; \
+    wasm-opt -O --all-features "$out_dir/wasm_livedata_bg.wasm" -o /tmp/wasm_livedata_bg.wasm; \
+    mv /tmp/wasm_livedata_bg.wasm "$out_dir/wasm_livedata_bg.wasm"; \
+    test -s "$out_dir/wasm_livedata.js"; \
+    test -s "$out_dir/wasm_livedata_bg.wasm"
 
 # Let the non-root runtime read assets regardless of the host checkout's umask.
 RUN chmod -R a+rX /app/templates /app/pkg /app/public && \

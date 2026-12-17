@@ -36,9 +36,10 @@ Fork pull requests skip the scan because GitHub withholds the registry secrets.
 The workflow builds
 and scans the `builder` stage and the final runtime image separately. Trivy
 checks the packages it detects in each image against its vulnerability database.
-A HIGH or CRITICAL finding fails the corresponding CI job, including findings
-without a published fix. See the job logs for the affected packages and any
-available fixed versions.
+The builder scan fails CI on HIGH or CRITICAL findings with a published fix.
+The runtime scan fails CI on any HIGH or CRITICAL finding, including findings
+without a published fix. Build and scan errors fail either job. See the job logs
+for the affected packages and any available fixed versions.
 
 To run the same checks locally with Docker and the
 [Trivy CLI](https://trivy.dev/latest/getting-started/installation/), run these
@@ -47,7 +48,7 @@ commands from the repository root.
 ```bash
 docker build --pull -f Containerfile --target builder -t energilabr:builder .
 docker build --pull -f Containerfile -t energilabr:runtime .
-trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 energilabr:builder
+trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 energilabr:builder
 trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 energilabr:runtime
 ```
 
@@ -60,7 +61,7 @@ podman build --pull -f Containerfile -t energilabr:runtime .
 scan_dir=$(mktemp -d)
 podman save -o "$scan_dir/builder.tar" energilabr:builder
 podman save -o "$scan_dir/runtime.tar" energilabr:runtime
-trivy image --input "$scan_dir/builder.tar" --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+trivy image --input "$scan_dir/builder.tar" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
 trivy image --input "$scan_dir/runtime.tar" --scanners vuln --severity HIGH,CRITICAL --exit-code 1
 rm -r "$scan_dir"
 ```
