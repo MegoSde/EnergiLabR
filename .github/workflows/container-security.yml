@@ -27,6 +27,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Free disk space for the builder scan
+        if: matrix.stage == 'builder'
+        run: |
+          # Trivy writes a temporary export of the image while Docker still stores it.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /tmp
+
       - name: Log in to Docker Hardened Images
         env:
           DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
@@ -40,6 +47,11 @@ jobs:
 
       - name: Build image
         run: docker build --pull -f Containerfile ${{ matrix.build_args }} -t energilabr:${{ matrix.stage }} .
+
+      - name: Reclaim Docker build cache before scanning
+        run: |
+          docker builder prune --all --force
+          df -h /tmp
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
