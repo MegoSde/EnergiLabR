@@ -78,3 +78,7 @@ Go to [http://localhost:3000/tests](http://localhost:3000/tests) and create a te
 If you want to run multiple tests, create a plan at [http://localhost:3000/plans](http://localhost:3000/plans).
 
 See [SDLC](SDLC.md) for security checks and container image selection.
+
+## License
+
+EnergiLabR is licensed under the [Mozilla Public License 2.0](LICENSE).

@@ -2,6 +2,7 @@
 name = "wasm_livedata"
 version = "0.1.0"
 edition = "2021"
+license = "MPL-2.0"
 description = "WebAssembly client for live measurements in EnergiLabR"
 repository = "https://github.com/MegoSde/EnergiLabR"
 
